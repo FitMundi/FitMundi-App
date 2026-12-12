@@ -35,3 +35,5 @@ Regras dos cart玫es:
 - Preto `#0A0A0B` (base) 路 azul meio escuro `#0B3B73` 路 azul meio claro `#2E7FC2` 路 amarelo dourado `#D9A441` **s贸 em destaques/bot玫es principais**. Contraste forte sempre. N茫o voltar ao laranja/branco.
 
 - Barra de exerc韈io atual, tempo de treino, descanso e pausar fixa no topo da tela do treino assim que o treino inicia, acima do exerc韈io atual, sem ficar na frente do cart鉶 do exerc韈io; travada no exerc韈io em andamento e avan鏰ndo ao finalizar cada exerc韈io.
+
+- Barra de exerc韈io atual, tempo de treino, descanso e pausar fixa no topo da tela do treino assim que o treino inicia, acima do exerc韈io atual, sem ficar na frente do cart鉶 do exerc韈io; travada no exerc韈io em andamento e avan鏰ndo ao finalizar cada exerc韈io.
