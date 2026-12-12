@@ -37,3 +37,5 @@ Regras dos cartÃµes:
 - Barra de exercício atual, tempo de treino, descanso e pausar fixa no topo da tela do treino assim que o treino inicia, acima do exercício atual, sem ficar na frente do cartão do exercício; travada no exercício em andamento e avançando ao finalizar cada exercício.
 
 - Barra de exercício atual, tempo de treino, descanso e pausar fixa no topo da tela do treino assim que o treino inicia, acima do exercício atual, sem ficar na frente do cartão do exercício; travada no exercício em andamento e avançando ao finalizar cada exercício.
+
+- Barra de exercício atual, tempo de treino, descanso e pausar fixa no topo da tela do treino assim que o treino inicia, acima do exercício atual, sem ficar na frente do cartão do exercício; travada no exercício em andamento e avançando ao finalizar cada exercício.
