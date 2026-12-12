@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+node_modules/
+*.log
+.DS_Store
+backups/
+uploads/
+# Supabase CLI local (nunca commitar estado/segredos locais)
+supabase/.temp/
+supabase/.branches/

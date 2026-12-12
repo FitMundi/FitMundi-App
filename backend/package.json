@@ -1,0 +1,14 @@
+{
+  "name": "fitmundi-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Backend/API do FitMundi — código-base para o desenvolvedor",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test \"../testes/*.test.js\""
+  }
+}

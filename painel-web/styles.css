@@ -1,0 +1,14 @@
+/* FitMundi — identidade oficial. Dourado só em destaques/botão principal. */
+:root{--preto:#0A0A0B;--azul-escuro:#0B3B73;--azul-claro:#2E7FC2;--dourado:#D9A441}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;
+ background:var(--preto);color:#fff}
+header{padding:20px;background:linear-gradient(135deg,var(--preto),var(--azul-escuro))}
+header strong{font-size:28px}header span{color:var(--dourado)}
+header small{display:block;opacity:.85;margin-top:4px}
+nav{display:flex;gap:16px;flex-wrap:wrap;padding:14px 20px;background:#101418}
+nav a{color:var(--azul-claro);text-decoration:none;font-weight:600}
+main{display:grid;gap:16px;padding:20px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.card{background:var(--azul-escuro);border-radius:14px;padding:18px}
+.card h2{margin-top:0}.num{font-size:40px;font-weight:800;color:var(--dourado)}
+button{background:var(--dourado);color:var(--preto);border:0;border-radius:10px;
+ padding:12px 16px;font-weight:700;cursor:pointer}

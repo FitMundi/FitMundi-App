@@ -1,0 +1,1 @@
+supabase/migrations/20261211000100_schema_inicial.sql

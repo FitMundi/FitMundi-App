@@ -1,0 +1,15 @@
+# PostgreSQL LOCAL opcional, só p/ desenvolver sem Supabase (sem Auth/RLS/
+# Storage). O caminho oficial é a Supabase CLI (supabase start) e, em
+# homologação/produção, o projeto Supabase do proprietário (plano Pro).
+# Nunca usar isto nem senhas daqui em produção.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: fitmundi
+      POSTGRES_USER: fitmundi_dev
+      POSTGRES_PASSWORD: trocar_localmente
+    ports: ["5432:5432"]
+    volumes:
+      - ./banco-de-dados/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
+      - ./banco-de-dados/seed-planos.sql:/docker-entrypoint-initdb.d/02-seed.sql
