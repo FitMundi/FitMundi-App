@@ -21,6 +21,6 @@ Ver `docs/supabase.md`.
 - Não é: plataforma publicada, app nas lojas, pagamento funcionando, projeto Supabase criado ou hospedagem contratada. Isso exige desenvolvimento adicional + contas/acessos do proprietário (Supabase, domínio, certificado, gateway/plataforma com webhooks testados, e-mail, builds assinados e revisão das lojas).
 
 ## Referências do projeto
-- MVP funcional aprovado (app do aluno + painel) como referência de fluxo/telas, incluindo medidas opcionais com norte automático, botões de fechar em todas as telas, modo desenvolvedor (15/30/60 dias) e retenção total de dados.
+- MVP funcional aprovado (app do aluno + painel) como referência de fluxo/telas, incluindo objetivos principal/secundário/ênfase, foco do corpo, opções guiadas, perfil só altura/peso com norte automático, calendário/frases/relatórios, presença automática, compartilhamento completo, Personal por CPF com CREF, modo desenvolvedor (usuários + 15/30/60 dias) e retenção total de dados.
 - Plano técnico de 13 páginas (arquitetura, fases, testes e critérios de aceite).
 - E-book e order bumps separados (Desafio 21 Dias; Mobilidade, Postura e Recuperação; Receitas e Suplementação) sem preços impressos, entregues por e-mail. O pacote combinado antigo de order bumps/termos ficou fora do projeto.

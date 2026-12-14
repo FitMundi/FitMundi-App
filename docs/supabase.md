@@ -191,3 +191,25 @@ salvos** e voltam intactos ao renovar ou receber nova liberação.
 - [ ] Backup diário visível no painel; restauração testada em homologação
 - [ ] Cópia externa dos buckets e exportação pré-migração combinadas
 - [ ] Alertas de uso/gastos e revisão de acessos da equipe no painel
+
+## Atualização 2026-12-14 — backend via REST e permissões
+
+O backend deste pacote já fala com o Supabase via REST usando
+`SUPABASE_URL` + `SUPABASE_SECRET_KEY` do `.env` (sem dependências):
+cadastro/login pelo Auth, tabelas pelo PostgREST, health check em
+`GET /health/database` e `node scripts/testar-supabase.js`.
+
+Aprendizados da vinculação real (registrados para não repetir):
+1. `SUPABASE_URL` termina em **`.supabase.co`** — com `.com` a ligação
+   falha (`fetch failed`).
+2. A tabela `plans` usa `code` como chave (não existe `plans.id`).
+3. Com a exposição automática de tabelas desligada, a chave secreta
+   recebe `403 permission denied for table plans` até rodar os GRANTs de
+   `supabase/permissoes-service-role.sql` (a migração
+   `20261214000100_estado_atual_e_permissoes.sql` já inclui esses GRANTs
+   e as colunas do estado atual: CREF, foco do corpo, perfil total do
+   aluno, presença automática, compartilhamento completo, sessões do
+   aluno cadastrado e planos atuais).
+4. `DATABASE_URL`/`DIRECT_URL` são só para migrações/CLI; o backend via
+   REST não precisa delas. `CPF_ENCRYPTION_KEY` e `CPF_HASH_PEPPER` são
+   obrigatórias para cadastro e devem ser geradas uma única vez.

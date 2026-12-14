@@ -1,90 +1,71 @@
-# API — especificação (FitMundi)
+# API FitMundi — rotas atuais
 
-Base: `https://api.usefitmundi.com.br/api/v1` · JSON · HTTPS obrigatório.
-Autenticação: **Supabase Auth** (PostgreSQL no Supabase, plano Pro como
-referência de produção — `docs/supabase.md`). O cliente envia o token do
-Auth; o backend valida a assinatura e busca modalidade/`organization_id`
-**no banco** (`accounts.auth_user_id`), nunca do corpo da requisição nem de
-claim editável pelo cliente. Acesso direto à Data API do Supabase também é
-limitado por RLS, mas CPF/teste/preços/assinatura/liberação do
-desenvolvedor só passam por esta API (chave secreta só no servidor).
-Erros: `{ "error": "mensagem" }` com 400/401/403/404/409/422.
+Base local: `http://localhost:3000`. JSON em tudo. Autenticação:
+`Authorization: Bearer <token>` (token do Supabase Auth para contas;
+token `fm_...` para aluno cadastrado com CPF + código de acesso).
+A modalidade e a organização são derivadas **do token/banco**, nunca do
+cliente. Erros: `{ "error": "...", "code": "...", "hint": "..." }`.
 
-## Permissões por modalidade
+## Saúde e catálogo (sem login)
+| Rota | O que faz |
+|---|---|
+| `GET /health` | API de pé + se o banco está configurado |
+| `GET /health/database` | Health check real do Supabase (lê `plans` com a chave secreta); 403 traz a orientação do GRANT |
+| `GET /api/v1/catalog` | Objetivos (com explicações), foco do corpo, métodos, equipamentos, filtros/fontes/posições/layouts de compartilhamento, planos do aluno, intensidades |
+| `GET /api/v1/exercises?muscle=&equipment=&search=` | Biblioteca de 157 exercícios por grupo/equipamento/variação |
+| `GET /api/v1/exercises/guided-options?name=Supino reto com barra` | Opções guiadas do mesmo movimento (halteres/polia/máquina) |
+| `GET /api/v1/phrase?entry=12` | Frase motivacional da entrada (150 alternando) |
+| `POST /api/v1/goals/validate` | Valida principal/secundário/ênfase + foco e devolve o método |
+| `POST /api/v1/workouts/week` | Gera a semana pelo perfil (objetivo, foco, dias, nível, duração) |
+| `GET /api/v1/plans?modality=individual\|personal\|academia` | Preços da página de vendas; **logado vê só a própria modalidade e aluno cadastrado não vê nenhum** |
 
-| Recurso | Individual | Personal | Academia/profissional | Aluno cadastrado |
-|---|---|---|---|---|
-| Ver preços | só Individual | só Personal | só Academia | **nenhum** |
-| Editar treino | próprio | dos seus alunos | dos alunos da org. | **não (leitura)** |
-| Gerir alunos/presença | — | seus alunos | alunos da org. | — |
-| Assinatura | própria | da organização | da organização | — |
-| Termos no perfil | sim | sim | sim | sim |
+## Cadastro e login
+| Rota | Corpo / regra |
+|---|---|
+| `POST /api/v1/auth/register` | `modality`, `name`, `email`, `password` (8+), `cpf`, `sex`, `goals`, `bodyFocus`, `daysPerWeek`, `experience`, `durationMin`, `heightCm`, `weightKg`; Academia/Personal CNPJ: `cnpj` + `businessName`; Personal sem CNPJ: `cref` + `crefState` (entra em verificação); Individual com e-book: `ebookPurchased: true` libera teste de 7 dias (um por CPF) |
+| `POST /api/v1/auth/login` | `email` + `password` → tokens do Supabase + conta/acesso |
+| `POST /api/v1/auth/student-login` | Aluno cadastrado: `cpf` + `accessCode` → token `fm_...` |
 
-## Rotas
+CPF único protegido: hash HMAC p/ unicidade, AES-256-GCM p/ recuperação,
+só máscara na exibição. Senha fica no Supabase Auth, nunca na tabela.
 
-```text
-# Login/senha/refresh/recuperação: Supabase Auth (cliente). O cadastro do
-# produto passa pelo backend p/ validar CPF/CNPJ e criar conta/organização:
-POST   /auth/register            cadastro (CPF único; CNPJ pergunta Personal|Academia)
-GET    /me                       perfil (CPF mascarado) + modalidade + acesso
-PUT    /me/body                  peso/altura/medidas OPCIONAIS (norte automático)
-GET    /me/north                 dicas/norte a partir de dados+objetivo+evolução
-GET    /plans                    preços SÓ da modalidade do token ([] p/ aluno)
-POST   /trials/start             teste 7 dias (1/CPF individual; painel máx. 10 alunos)
-GET    /goals                    objetivos por sexo + fortalecimentos
-PUT    /me/goals                 até 3, valida incompatibilidades, reconstrói semana
-GET    /me/workout-week          semana gerada (método pelo objetivo principal)
-POST   /workout-sessions         iniciar treino
-POST   /workout-sessions/:id/sets      registrar série (carga, reps, observação)
-POST   /workout-sessions/:id/finish    intensidade obrigatória, comentário opcional
-GET    /me/evolution?days=30     evolução só de registros reais
-POST   /share-cards              gerar cartão (8 modelos, sem exercícios)
-GET    /exercises?search=        biblioteca de exercícios/métodos
-# Painel (Personal/Academia, sempre isolado por organização)
-GET/POST /panel/students         listar/criar (respeita limite do plano/teste)
-PUT      /panel/students/:id     editar perfil conjugado do aluno
-POST     /panel/attendance       presença do dia + treino feito
-GET/POST /panel/workouts         montar treino / atribuir padrão do sistema
-GET/POST /panel/professionals    equipe (papel, especialidade, CREF, permissões)
-GET/POST /panel/assessments      avaliações
-GET      /panel/reports          relatórios
-GET      /subscription           uso x limite, histórico de cobrança
-POST     /subscription/upgrade   diferença proporcional (anual)
-POST     /subscription/downgrade só na renovação
-POST     /webhooks/gateway       webhook do gateway (assinatura + idempotência)
-POST     /webhooks/sales-platform compra e-book/bumps → teste 7 dias do CPF
-GET      /terms                  termos vigentes p/ aba Perfil
-POST     /terms/accept           aceite versionado
-# Modo desenvolvedor (só proprietário, is_platform_owner; sem cobrança)
-GET      /developer/accounts?search=  buscar pessoa já cadastrada
-POST     /developer/grants       liberar acesso por 15, 30 ou 60 dias
-POST     /developer/grants/:id/revoke  revogar (dados nunca são apagados)
-GET      /developer/grants       histórico de liberações
-```
+## Conta e treino (logado)
+| Rota | O que faz |
+|---|---|
+| `GET /api/v1/me` | Conta, modalidade, CREF, objetivos, foco, acesso (teste/assinatura/liberação) |
+| `PATCH /api/v1/me/profile` | Dados, objetivos, foco e **só altura/peso**; devolve dicas do norte. Aluno cadastrado não edita (profissional define) |
+| `POST /api/v1/me/cref` | Personal por CPF corrige/reenvia CREF para verificação |
+| `GET /api/v1/me/week` | Semana pronta + modo de troca (`guided_same_movement` ou `free`) + explicação da quantidade de exercícios |
+| `GET /api/v1/me/calendar?year=&month=` | Calendário verde claro/vermelho claro |
+| `POST /api/v1/workouts/finish` | `workoutName`, `intensity` obrigatória (6 tipos), `comment` opcional, `setLogs` (carga×reps = peso total); grava sessão e **presença automática** do dia |
+| `POST /api/v1/share-cards` | `model`, `layout` 1–5, `position`, `font`, `customText`, `sessionId` opcional |
 
-Acesso ativo = assinatura vigente, teste de 7 dias ou liberação do
-desenvolvedor válida. Expirado: acesso suspenso/limitado, dados preservados
-e restaurados ao renovar. Vídeos/fotos: a API devolve URL assinada curta do
-Storage privado (`exercise-videos`, `exercise-posters`, `user-photos`).
+## Painel Personal/Academia (logado, CREF aprovado se Personal CPF)
+| Rota | O que faz |
+|---|---|
+| `GET /api/v1/panel/students?search=` | Alunos da organização (isolados) |
+| `POST /api/v1/panel/students` | Cadastra aluno com perfil total; devolve código de acesso uma vez; respeita limite do plano/teste (10) |
+| `GET /api/v1/panel/students/:id` | Ver perfil: informações totais do aluno |
+| `PATCH /api/v1/panel/students/:id` | Edita perfil total/objetivos/foco |
+| `POST /api/v1/panel/attendance` | Presença manual do profissional (qual treino foi feito) |
+| `GET\|POST /api/v1/panel/reports` | Filtros: todos ou `studentId`/`studentName`, `from`/`to` ou `days`, `includeEvolution`; devolve previstos/frequentou/não foi, automática/manual, evolução e CSV |
 
-## Exemplos
+Perfil total do aluno: nome, sexo, e-mail, telefone/WhatsApp, CPF
+mascarado, objetivos/foco, dias/nível/duração, altura/peso, primeira vez
+ou já treinava, há quanto tempo, plano mensal/trimestral/anual,
+frequência 2x/3x/5x/5x+sábado/5x+sábado+domingo, outra atividade física,
+problema em parte do corpo (“se tem conte pra nós onde é”) e objetivo nas
+palavras do aluno.
 
-Cadastro com CPF já usado → `409 { "error": "Este CPF já possui uma conta." }`
+## Área do desenvolvedor (só proprietário)
+| Rota | O que faz |
+|---|---|
+| `GET /api/v1/developer/users?search=&modality=&crefStatus=` | Usuários cadastrados, modalidade, CREF, teste/assinatura/liberação + fila de CREF |
+| `POST /api/v1/developer/grants` | `accountId`, `days` 15/30/60, `reason` opcional; estende do fim vigente, sem cobrança |
+| `POST /api/v1/developer/grants/:id/revoke` | Revoga liberação (dados preservados) |
+| `POST /api/v1/developer/cref/review` | `accountId`, `decision` aprovado/recusado, `checks {nome, numero, situacaoAtiva}`, `note`; aprovado libera painel + teste de 7 dias |
 
-```http
-PUT /api/v1/me/goals
-{ "goals": ["emagrecimento", "ganho_de_massa"] }
-→ 422 { "error": "Esses objetivos não podem ser juntos, tem que ser um de cada vez" }
-```
-
-```http
-POST /api/v1/workout-sessions/123/finish
-{ "intensity": "forte", "comment": "Treino rendeu bem" }
-→ 200 { "durationSeconds": 3720, "totalWeightKg": 8450 }
-(sem intensity → 422; comment é opcional)
-```
-
-```http
-GET /api/v1/plans        (token de aluno cadastrado)
-→ 200 { "plans": [] }
-```
+## Webhooks (ligar com gateway/plataforma)
+`POST /api/v1/webhooks/*` responde 501 até ligar o provedor escolhido:
+validar assinatura, idempotência por event id e só então
+ativar/renovar/suspender. Nunca armazenar cartão/CVV.

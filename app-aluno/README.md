@@ -1,19 +1,29 @@
-# App do aluno — FitMundi (base)
+# App do aluno — telas atuais (especificação)
 
-Estrutura inicial e especificação de telas. A tecnologia (nativo ou multiplataforma) e os builds assinados são etapa do desenvolvedor, com contas Apple/Google do proprietário. O MVP aprovado é a referência visual/de fluxo.
+Referência visual/fluxo: MVP aprovado. Dados e regras vêm da API
+(`docs/api.md`); modalidade vem da conta, nunca de seletor na tela.
 
-**Supabase:** login pelo Supabase Auth e apenas a chave publicável (anon) no app — nunca a chave secreta/service role. Dados sensíveis (CPF, teste, preços, assinatura) passam pela API do backend; vídeos/fotos chegam por URL assinada dos buckets privados. Ver `../docs/supabase.md`.
-
-## Telas (5 abas)
-- **Início**: teste de 7 dias, CPF mascarado, plano, método de treino explicado, norte automático.
-- **Treino**: treino do dia e semana (A–E conforme método); execução com iniciar/pausar/retomar/finalizar, séries/cargas, observação por exercício, intensidade obrigatória (6 tipos) e comentário opcional. Na execução, a **barra de tempo do treino e de descanso é fixa/travada no exercício atual** (não rola como segunda aba), mostrando **“Exercício X de N”** e avançando automaticamente ao finalizar cada exercício até concluir o treino — ver `src/screens/WorkoutExecution.md`.
-- **Biblioteca**: exercícios pesquisáveis e os 8 métodos (vídeos no bucket privado `exercise-videos`, por URL assinada).
-- **Evolução**: 7–90 dias só com registros reais, peso/medidas, conquistas e histórico com compartilhamento.
-- **Perfil**: objetivos (até 3), dias/semana, nível, duração, peso/altura/medidas **opcionais** com dicas/norte automáticos, planos **só da modalidade** (aluno cadastrado: sem preços), WhatsApp de suporte e **Termos** (Privacidade LGPD, Termos de Uso, Cancelamento/Reembolso CDC).
-
-Toda tela que abre tem **X no topo e/ou botão Fechar** no final, incluindo compartilhar foto.
-
-## Compartilhamento
-8 modelos (ver `docs/regras-treino-compartilhamento.md`), foto da galeria ajustável, sem exercícios/intensidade/objetivo/método.
-
-Tema em `src/config/theme.js`; lista de telas em `src/screens/README.md`.
+- **Início:** calendário do mês (verde claro feito, vermelho claro
+  previsto e não feito), frase motivacional alternando entre 150,
+  treino sugerido do dia com liberdade de escolher A–E em qualquer dia.
+- **Treino:** exercícios em tela praticamente cheia, sem “Olá, nome” e
+  sem seletor Individual/Personal/Academia. Barra compacta fixa embaixo,
+  acima das abas (exercício X de N, séries, tempo, descanso, pausar),
+  sempre visível ao rolar sem cobrir séries/botões. Embaixo de cada
+  exercício, só opções guiadas do mesmo movimento em outro equipamento.
+  Observação por exercício; finalizar exige intensidade (6 tipos) e
+  comentário opcional; presença automática do dia; explicação “Por que
+  este treino tem X exercícios?”.
+- **Relatórios:** aba separada com calendário/frequência, resumo do
+  período, evolução e histórico (intensidade aparece no histórico).
+- **Assinatura:** aba só “Assinatura”; preços apenas da própria
+  modalidade; aluno cadastrado não vê preços.
+- **Perfil:** seções clicáveis (dados, objetivos, altura e peso, termos).
+  Objetivos principal/secundário/ênfase com explicação ao selecionar;
+  foco do corpo igual para masculino/feminino; seção “Altura e peso” só
+  com altura/peso opcionais e dicas “Seu norte FitMundi”. Personal por
+  CPF pendente/recusado vê a situação do CREF e pode reenviar os dados.
+- **Compartilhamento:** 9 filtros, texto livre, 6 fontes, 6 posições,
+  5 layouts por filtro, foto arrastável/com zoom, prévia ao vivo.
+- **Identidade:** preto #0A0A0B, azul médio-escuro #0B3B73, azul
+  médio-claro #2E7FC2, amarelo dourado #D9A441 só em destaques/botões.

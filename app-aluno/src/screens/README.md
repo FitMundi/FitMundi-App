@@ -1,7 +1,15 @@
-# Telas previstas
+# Telas atuais
 
-`Home` · `WorkoutDay` · `WorkoutWeek` · `WorkoutExecution` · `FinishWorkout` (intensidade obrigatória) · `ShareCard` (8 modelos, foto ajustável) · `Library` · `Evolution` · `Profile` · `Goals` (máx. 3) · `Plans` (só modalidade) · `Terms` · `Support` (WhatsApp, fila de espera).
+`Home` (calendário verde/vermelho + 150 frases) · `WorkoutDay` ·
+`WorkoutWeek` · `WorkoutExecution` (tela cheia, barra compacta fixa
+embaixo acima das abas, opções guiadas do mesmo movimento) ·
+`FinishWorkout` (intensidade obrigatória, presença automática) ·
+`ShareCard` (9 filtros, texto livre, 6 fontes, 6 posições, 5 layouts,
+foto ajustável) · `Reports` · `Profile` (objetivos principal/secundário/
+ênfase, foco do corpo, só altura/peso, termos) · `Subscription`
+(aba “Assinatura”, só preços da modalidade) · `Support` (WhatsApp, fila
+de espera).
 
-Aluno cadastrado por Personal/Academia: treino somente leitura e nenhum preço em nenhuma tela, inclusive nos Termos.
-
-`WorkoutExecution`: barra de tempo do treino + descanso **fixa/travada no exercício atual** (não rola como segunda aba), com “Exercício X de N”, avançando automaticamente ao finalizar cada exercício até concluir o treino. Especificação completa em `WorkoutExecution.md`, nesta pasta.
+Aluno cadastrado por Personal/Academia: treino somente leitura com
+opções guiadas e nenhum preço em nenhuma tela, inclusive nos Termos.
+Especificação da execução em `WorkoutExecution.md`, nesta pasta.

@@ -1,45 +1,44 @@
-# Testes e critérios de aceite
+# Testes e aceite
 
-Automatizados neste pacote: `node --test "testes/*.test.js"` (regras puras).
-O desenvolvedor deve acrescentar testes de API/banco e E2E cobrindo:
+## Automatizados
+```powershell
+cd backend
+npm test
+```
+19 testes, sem rede e sem segredos reais: objetivos principal/secundário/
+ênfase e incompatibilidades, foco igual para masculino/feminino,
+modalidades/preços/troca guiada × livre, Personal CPF/CREF, limites e
+blocos, preços atuais, intensidade + presença automática,
+compartilhamento (modelos/layouts/posições/fontes/texto livre),
+desenvolvedor 15/30/60 e retenção, altura/peso e norte, barra compacta
+embaixo, biblioteca de 157 exercícios/47 movimentos/150 frases, semana
+gerada com ênfase em todos os dias, calendário e relatórios todos × um
+aluno, configuração/health do Supabase (403 → orientação de GRANT),
+CPF/CNPJ protegidos e fluxo completo do serviço com banco falso
+(cadastro → CREF → aluno → presença → relatório → liberação dev).
 
-## Aceite funcional
-- [ ] Mesmo CPF com outro e-mail é bloqueado; CPF exibido sempre mascarado
-- [ ] Teste Individual: 7 dias, 1 por CPF, vinculado ao e-book, sem auto-cobrança
-- [ ] Teste Personal/Academia: 11º aluno bloqueado com aviso p/ assinar
-- [ ] Cada modalidade vê só os próprios preços; aluno cadastrado vê nenhum
-- [ ] Aluno cadastrado não edita treino (somente leitura)
-- [ ] Até 3 objetivos; pares incompatíveis mostram a mensagem oficial
-- [ ] Trocar objetivo principal muda método/semana; dias/nível/duração conjugam
-- [ ] Observação por exercício salva e visível ao profissional
-- [ ] Barra de tempo/descanso fixa no exercício atual: não rola como
-      segunda aba, mostra “Exercício X de N”, avança sozinha ao finalizar
-      cada exercício (1 → 2 → …) e conclui o treino no último
-- [ ] Finalizar sem intensidade é bloqueado; comentário é opcional
-- [ ] 8 cartões de compartilhamento sem exercícios/intensidade/objetivo/método,
-      com duração, peso total (oculto sem cargas), data, marca e foto ajustável
-- [ ] Presença do dia + treino feito; treino padrão atribuível ao aluno
-- [ ] Upgrade anual cobra só diferença proporcional; downgrade só na renovação
-- [ ] Blocos de 500 com 10% off conferem (1.000 = R$ 989,98/mês)
-- [ ] Termos acessíveis na aba Perfil de todos; aceite versionado registrado
-- [ ] Peso/altura/medidas opcionais; norte/dicas atualizam ao informar
-- [ ] Toda tela que abre tem X e/ou botão Fechar (incl. compartilhar foto)
-- [ ] Modo desenvolvedor: liberar 15/30/60 dias, revogar e ver histórico;
-      pessoa vê dias restantes; quem não é proprietário não acessa
-- [ ] Sem renovação/fim de teste ou liberação: acesso suspende, nenhum
-      dado some e tudo volta intacto ao renovar/liberar de novo
+## Ligação com o banco real
+1. `.env` preenchido (URL `.supabase.co`, chaves, segredos do CPF).
+2. Migração `20261214000100` aplicada no SQL Editor.
+3. `node scripts/testar-supabase.js` → “Banco vinculado”.
+4. `cd backend && npm start` → `http://localhost:3000/health/database`
+   com `"ok": true`.
 
-## Aceite técnico/segurança (Supabase)
-- [ ] Acesso cruzado entre organizações retorna 403/404 em todas as rotas
-- [ ] RLS: com chave publicável + login de uma academia, Data API não lê
-      nem escreve linha de outra; anon não lê nada; `plans`/`cpf_registry`/
-      pagamentos/liberações inacessíveis ao cliente
-- [ ] Chave secreta (service role) ausente de app/site/painel/logs/repo
-- [ ] Buckets privados: vídeo só por URL assinada com acesso ativo; foto
-      de outro usuário inacessível; upload fora da pasta do dono bloqueado
-- [ ] Migrações sobem do zero em homologação (`db reset`/`db push`) + seed
-- [ ] Webhook duplicado (gateway e plataforma de venda) não duplica
-      cobrança/acesso/teste (idempotência)
-- [ ] Nenhum cartão/CVV/CPF inteiro em banco, logs ou respostas da API
-- [ ] Backup do Pro restaurado em homologação; login/treino/assinatura ok
-- [ ] Segredos fora do código; `.env` fora do repositório
+## Aceite manual mínimo
+- Cadastrar Individual com e-book: teste de 7 dias; mesmo CPF de novo é
+  bloqueado mesmo com outro e-mail; preços só Individual.
+- Cadastrar Personal por CPF: CREF pendente não cadastra aluno; aprovar
+  na área do desenvolvedor conferindo nome/número/situação ativa libera
+  painel + teste; recusar mantém usuário comum sem apagar dados.
+- Cadastrar Academia CNPJ: teste até 10 alunos; aluno entra com CPF +
+  código, não vê preços, não edita treino, só opções do mesmo movimento.
+- Supino reto na barra mostra halteres/polia/máquina embaixo; painel
+  troca livremente no montador.
+- Objetivo principal + secundário + ênfase + foco remontam a semana;
+  ênfase aparece em todos os dias; explicação da quantidade de exercícios.
+- Perfil só altura/peso; calendário verde/vermelho; 150 frases alternando.
+- Finalizar treino exige intensidade, marca presença automática e abre
+  compartilhamento com texto livre/fontes/posições/layouts.
+- Relatórios: todos e um aluno pelo nome, frequentou/não foi, evolução, CSV.
+- Desenvolvedor: lista usuários, adiciona 15/30/60 dias, revoga; acesso
+  expirado suspende sem apagar nenhum dado.

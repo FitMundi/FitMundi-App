@@ -1,43 +1,67 @@
-# Treino, execução e compartilhamento
+# Treino, objetivos, foco e compartilhamento — estado atual
 
-## Execução do treino
+## Objetivos (mesmas opções p/ masculino e feminino)
+1 principal (define o método) + 1 secundário opcional (ajusta o mesmo
+treino) + 1 ênfase de fortalecimento opcional **dentro** de cada treino
+(ombro, joelho, costas, quadril, tornozelo, core/lombar, punho/cotovelo;
+carga leve e controlada, sem tirar os outros grupos e sem virar treino
+isolado). Cada objetivo mostra explicação ao selecionar (o que
+proporciona, para quem, como entra no treino — textos em
+`backend/src/config/catalog-data.js`).
+Incompatíveis: emagrecimento × ganho de massa, definição × ganho de
+massa, emagrecimento × hipertrofia → “não podem ser juntos, tem que ser
+um de cada vez”.
+Métodos: Full Body, Full Body + Cardio, ABC, ABCD, ABCDE, Upper/Lower,
+Push/Pull/Legs, Frequência 2 + Ênfase. Adapta a dias/semana (2x–6x),
+nível por tempo de treino e duração (1h/1h30/2h — mais tempo, mais
+exercícios). Trocar o objetivo remonta o treino.
 
-- Em **todas** as modalidades, cada exercício tem **campo de observação**.
-- Ao finalizar, **intensidade é obrigatória** (só ela): `Muito leve`, `Leve`, `Moderada`, `Forte`, `Muito forte`, `Máxima`.
-- **Comentário do treino é opcional** e fica visível ao personal/profissional no painel, junto da intensidade.
-- Registrar séries, cargas e repetições; cronômetros de treino e descanso; iniciar/pausar/retomar/finalizar.
-- **Barra de tempo fixa no exercício atual**: a barra com o tempo do treino e o tempo de descanso fica **travada no exercício em execução** — não rola para baixo como uma segunda aba nem se desloca com a lista. Ela mostra **“Exercício X de N”** (ex.: Exercício 1 de 6) junto dos tempos; ao finalizar o exercício, avança automaticamente para o próximo (2, 3, …) já com a barra presa nele, até concluir o treino no último exercício e seguir para intensidade/comentário. Detalhe de tela em `app-aluno/src/screens/WorkoutExecution.md`; lógica em `startWorkoutExecution` / `completeCurrentExercise` / `workoutExecutionBar` (`backend/src/domain/rules.js`), coberta por testes.
-- Evolução (7–90 dias) só com **registros reais** — nunca inventar dados de evolução.
-- Biblioteca pesquisável de exercícios e dos 8 métodos; vídeos são área de demonstração no MVP (produção exige hospedagem/streaming próprios).
+## Foco do corpo
+Equilibrado ou até 2 regiões: pernas, glúteos, peito, costas, ombros,
+braços, core/abdômen, panturrilha. Mesmas opções para os dois sexos; o
+sexo só sugere o início editável (feminino pernas+glúteos; masculino
+peito+braços). Volume extra identificado na região, nos dias em que ela
+já entra no método; semana curta para a divisão prioriza os dias do foco.
 
-## Compartilhamento — 8 modelos
+## Opções guiadas (treino pronto de verdade)
+Biblioteca de 157 exercícios por grupo, equipamento (barra, halter,
+polia/cabo, máquina, peso corporal, elástico, kettlebell) e variação,
+com 47 movimentos. Individual e aluno cadastrado **não** trocam para
+qualquer exercício: embaixo do exercício prescrito só aparecem opções do
+mesmo movimento em outro equipamento — ex.: “Supino reto com barra”
+(como montado · barra) → “Fazer com halteres”, “Fazer na polia”, “Fazer
+na máquina” — mantendo séries, repetições e descanso. Personal/Academia
+prescrevem com biblioteca completa e troca livre no montador, incluindo
+treinos padrão pré-montados atribuíveis ao aluno.
+Cada exercício tem campo de observação; finalizar exige intensidade
+(Muito leve, Leve, Moderada, Forte, Muito forte, Máxima — só ela é
+obrigatória) e comentário opcional visível ao profissional.
+Quantidade de exercícios é explicada na tela (“Por que este treino tem X
+exercícios?”): volume depende de objetivo/nível/dias/tempo, não de lotar
+um dia com 4–5 de um grupo + 3–4 de outro.
 
-1. Clássico escuro · 2. Claro minimalista · 3. Foto em destaque · 4. Esportivo · 5. Story vertical · 6. Foto inteira · vidro branco · 7. “De hoje tá pago ✓” · 8. “1% melhor que ontem”.
+## Tela do treino
+Sem seletor Individual/Personal/Academia e sem “Olá, nome” (modalidade
+vem da conta). Exercícios em tela praticamente cheia. Barra compacta e
+fixa embaixo, acima das abas, sempre visível ao rolar sem cobrir séries
+nem botões: exercício atual (X de N), séries, tempo do treino, descanso
+e pausar. Ao concluir as séries, o próximo exercício abre sozinho.
 
-Regras dos cartões:
+## Home, perfil e relatórios
+Calendário do mês (verde claro feito, vermelho claro previsto e não
+feito), 150 frases motivacionais alternando a cada entrada, aba
+Relatórios separada, aba “Assinatura”. Perfil em seções clicáveis; seção
+“Altura e peso” só com altura (cm) e peso (kg) opcionais — medidas
+antigas preservadas no histórico, sem exibição/edição. “Seu norte
+FitMundi” usa altura/peso/IMC, objetivo e evolução.
 
-- Mostrar **apenas**: treino feito, duração, **peso total levantado** (Σ carga × repetições das séries registradas; ocultar se não houver cargas), data e marca FitMundi.
-- **Não mostrar**: exercícios, intensidade, objetivo nem método.
-- Foto da galeria opcional, ajustável (arrastar e zoom 100–300%, botão de centralizar) em todos os modelos.
-- Modelos 7 e 8: foto **inteira, de ponta a ponta, sem nada cobrindo**; texto pequeno/minimalista em bloco discreto no canto inferior, na fonte padrão dos outros modelos, escrita azulada com detalhe dourado.
-- Abertura ao finalizar o treino e pelo histórico em Evolução; prévia ao vivo, compartilhar e baixar.
-
-## Suporte e termos
-
-- WhatsApp de suporte: **(17) 99600-1750**, mensagens ilimitadas, incluído (dúvidas, uso do sistema, falhas e dicas). **Sem dia/horário de atendimento**: texto oficial é que esse é o número de contato, a pessoa entra na **fila de espera** e será atendida assim que possível.
-- E-mail de suporte: **ainda não criado** — proprietário adicionará depois; não inventar endereço.
-- App: opção **Termos** na aba Perfil de todos os usuários (Privacidade LGPD, Termos de Uso, Cancelamento/Reembolso CDC — 7 dias de arrependimento). Cada e-book/bump leva os termos pertinentes ao material.
-- Dentro dos termos vale a regra de preços por modalidade (aluno cadastrado não vê preços).
-
-## Identidade visual
-
-- Nome: **FitMundi** (F e M maiúsculos, sem hífen). Domínio escolhido: `usefitmundi.com.br` (a registrar pelo proprietário).
-- Preto `#0A0A0B` (base) · azul meio escuro `#0B3B73` · azul meio claro `#2E7FC2` · amarelo dourado `#D9A441` **só em destaques/botões principais**. Contraste forte sempre. Não voltar ao laranja/branco.
-
-- Barra de exerc�cio atual, tempo de treino, descanso e pausar fixa no topo da tela do treino assim que o treino inicia, acima do exerc�cio atual, sem ficar na frente do cart�o do exerc�cio; travada no exerc�cio em andamento e avan�ando ao finalizar cada exerc�cio.
-
-- Barra de exerc�cio atual, tempo de treino, descanso e pausar fixa no topo da tela do treino assim que o treino inicia, acima do exerc�cio atual, sem ficar na frente do cart�o do exerc�cio; travada no exerc�cio em andamento e avan�ando ao finalizar cada exerc�cio.
-
-- Barra de exerc�cio atual, tempo de treino, descanso e pausar fixa no topo da tela do treino assim que o treino inicia, acima do exerc�cio atual, sem ficar na frente do cart�o do exerc�cio; travada no exerc�cio em andamento e avan�ando ao finalizar cada exerc�cio.
-
-- Barra de exerc�cio atual, tempo de treino, descanso e pausar fixa no topo da tela do treino assim que o treino inicia, acima do exerc�cio atual, sem ficar na frente do cart�o do exerc�cio; travada no exerc�cio em andamento e avan�ando ao finalizar cada exerc�cio.
+## Compartilhamento
+Abre ao finalizar e no histórico de evolução, com prévia ao vivo,
+compartilhar/baixar e foto da galeria arrastável/com zoom (100–300%,
+botão centralizar). 9 filtros: Clássico escuro, Claro minimalista, Foto
+em destaque, Esportivo, Story vertical, Foto inteira · vidro branco,
+“De hoje tá pago”, “1% melhor que ontem” e “Escrever na imagem” (texto
+livre). Cada filtro: 5 layouts, 6 posições das informações e, no texto
+livre, 6 fontes (incl. padrão FitMundi). Cartão mostra só treino feito,
+duração, peso total levantado quando há cargas, data e marca — sem
+exercícios, intensidade, objetivo ou método.

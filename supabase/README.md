@@ -1,28 +1,15 @@
-# Supabase — FitMundi
+# Supabase — migrações e permissões
 
-PostgreSQL no Supabase (decisão do proprietário, 2026-12-11; plano Pro como
-referência de produção): banco, Auth, Storage, backups e RLS. Guia completo
-em `../docs/supabase.md`.
+Ordem de aplicação em banco novo:
+1. `migrations/20261211000100_schema_inicial.sql`
+2. `migrations/20261211000200_auth_rls_storage.sql`
+3. `migrations/20261214000100_estado_atual_e_permissoes.sql` (estado
+   atual + GRANTs da chave secreta)
+4. `seed.sql` (planos/objetivos atuais; a migração 3 já aplica os valores)
 
-```text
-supabase/
-├── config.toml     configuração local da CLI (sem segredos)
-├── migrations/     fonte de verdade do schema (aplicar em ordem)
-│   ├── 20261211000100_schema_inicial.sql
-│   └── 20261211000200_auth_rls_storage.sql
-└── seed.sql        planos/objetivos (idempotente; preços oficiais)
-```
+Banco que já existe (projeto do proprietário): aplicar só a migração 3
+no SQL Editor. Se o backend responder `403 permission denied`, rodar
+`permissoes-service-role.sql`. Depois: `node scripts/testar-supabase.js`.
 
-Aplicar (homologação primeiro; conferir flags da CLI instalada):
-
-```bash
-supabase login
-supabase link --project-ref <SUPABASE_PROJECT_REF>
-supabase db push --dry-run
-supabase db push
-psql "$DIRECT_URL" -f supabase/seed.sql
-```
-
-Local: `supabase start` + `supabase db reset`. Migração já aplicada nunca é
-editada; mudança nova entra como migração nova (`supabase migration new`).
-Nenhum segredo real neste pacote — variáveis em `../.env.example`.
+Nunca editar migração já aplicada em produção: criar uma nova.
+Chave secreta só no backend; cliente usa chave publicável + RLS.

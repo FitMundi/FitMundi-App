@@ -6,6 +6,6 @@ node_modules/
 .DS_Store
 backups/
 uploads/
-# Supabase CLI local (nunca commitar estado/segredos locais)
+testar-supabase.js
 supabase/.temp/
 supabase/.branches/

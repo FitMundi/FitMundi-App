@@ -30,11 +30,11 @@
 - [ ] Testes de 7 dias: 1 por CPF (e-book) e painel com teto de 10 alunos
 - [ ] Preços por modalidade; aluno cadastrado sem preços e treino em leitura
 - [ ] Objetivos (máx. 3, incompatibilidades), observação, intensidade obrigatória
-- [ ] Medidas/peso/altura opcionais com dicas e norte automáticos
+- [ ] Perfil só com altura/peso opcionais, dicas e norte automáticos; medidas antigas preservadas no histórico
 - [ ] Botão de fechar (X/Fechar) em toda tela que abre, incl. compartilhar
 - [ ] Modo desenvolvedor do proprietário: liberar 15/30/60 dias, revogar, histórico
 - [ ] Retenção: sem renovação nenhum dado é apagado; volta intacto ao renovar
-- [ ] Compartilhamento nos 8 modelos sem exercícios; foto ajustável
+- [ ] Compartilhamento nos 9 filtros (texto livre, 6 fontes, 6 posições, 5 layouts) sem exercícios/intensidade/objetivo; foto ajustável
 - [ ] Termos na aba Perfil (todos) e aceite versionado
 - [ ] Suporte WhatsApp (17) 99600-1750, sem dia/horário, fila de espera
 - [ ] Paleta oficial aplicada (preto/azuis/dourado só em destaques)

@@ -1,77 +1,185 @@
-# FitMundi — pacote de código para o desenvolvedor
+# FitMundi — pacote de código atualizado (2026-12-14)
 
-Pacote inicial para transformar o MVP funcional e o plano técnico do **FitMundi** (sem hífen) em plataforma de produção: aplicativo do aluno, painel web para Personal/Academia, backend/API e banco de dados.
+Código do **FitMundi** (sem hífen) no estado atual do MVP, com o backend
+pronto para vincular ao **banco de dados Supabase** do proprietário:
+cadastro/login, CPF único protegido, modalidades Individual/Personal/
+Academia, Personal por CPF com CREF em verificação, objetivos e foco do
+corpo, biblioteca com opções guiadas, calendário, relatórios, presença
+automática, compartilhamento e área do desenvolvedor.
 
-> **Natureza deste pacote:** código-base comentado + especificação. Ele **não** é a plataforma publicada. Pagamento real, lojas, hospedagem de produção, domínio, certificado, contas Apple/Google, gateway e e-mail dependem de contas e acessos do proprietário. Nenhum segredo real está incluído.
+> **Sem segredos reais neste pacote.** Chaves ficam só no `.env` local do
+> proprietário. Nunca envie senha, chave ou o `.env` em chat, e nunca
+> commite o `.env` no GitHub (o `.gitignore` já bloqueia).
 
-> **Banco de dados (decisão do proprietário, 2026-12-11): PostgreSQL no
-> Supabase**, plano Pro como referência de produção — banco, autenticação,
-> armazenamento de arquivos/fotos/vídeos, backups e regras de segurança por
-> linha (RLS) para isolamento entre organizações. Projeto criado na conta
-> do proprietário; guia completo em `docs/supabase.md` e migrações em
-> `supabase/migrations/`.
-
-## O produto
-
-Ecossistema fitness com e-book de entrada, order bumps e assinatura do app/painel. O e-book atrai para o **teste grátis de 7 dias**; não entrega treinos prontos. O app gera/adapta o treino pelos objetivos (até 3), sexo, dias por semana (2x–6x), nível e duração da sessão (1h, 1h30 ou 2h).
-
-### Modalidades
-
-| Modalidade | Quem paga | Vê quais preços | Edita treino |
-|---|---|---|---|
-| Individual (CPF) | o próprio usuário | só Individual | sim |
-| Personal (CNPJ) | o personal | só Personal | define o dos alunos |
-| Academia/empresa (CNPJ) | a academia | só Academia | define o dos alunos |
-| Aluno cadastrado por Personal/Academia | não paga plano individual; coberto pela assinatura da organização | **nenhum** | **não — somente leitura** |
-
-No cadastro CNPJ é obrigatório perguntar o tipo de conta: **Personal** ou **Academia**. Profissionais da academia marcam presença do dia, qual treino foi feito e podem atribuir treinos padrão pré-montados do sistema.
-
-## Estrutura
+## O que tem dentro
 
 ```text
 fitmundi/
-├── README.md                  ← este arquivo
-├── docs/                      regras, API, arquitetura, publicação, testes
-├── backend/                   API base (Node, sem dependências p/ rodar o esqueleto)
-│   └── src/config/            planos/preços e objetivos (fonte única)
-│   └── src/domain/rules.js    regras puras testáveis
-├── painel-web/                casca web do painel (HTML/CSS/JS base)
-├── app-aluno/                 base do app (config de tema + telas previstas)
-├── supabase/                  migrações + seed (PostgreSQL no Supabase)
-├── banco-de-dados/            espelho legível do schema + seed de planos
-├── testes/                    testes das regras (node --test)
-├── .env.example               variáveis SEM valores reais
-└── docker-compose.example.yml PostgreSQL local opcional (dev sem Supabase)
+├── README.md                    ← este arquivo (passo a passo)
+├── .env.example                 variáveis SEM valores reais
+├── backend/                     API Node pura (sem dependências)
+│   └── src/
+│       ├── server.js            rotas HTTP (docs/api.md)
+│       ├── lib/                 .env, cliente Supabase REST, CPF/CNPJ
+│       ├── config/              planos/preços, objetivos, catálogo atual
+│       │                        (157 exercícios, 150 frases, filtros)
+│       ├── domain/              regras, treino guiado/semana, relatórios
+│       └── services/            cadastro/login, painel, desenvolvedor
+├── supabase/
+│   ├── migrations/              schema + Auth/RLS/Storage + estado atual
+│   ├── permissoes-service-role.sql  corrige 403 permission denied
+│   └── seed.sql                 planos/objetivos atuais
+├── banco-de-dados/              espelho legível do schema/seed
+├── painel-web/                  casca visual de referência do painel
+├── app-aluno/                   especificação atual das telas do aluno
+├── docs/                        API, regras, Supabase, publicação, testes
+├── scripts/testar-supabase.js   testa a ligação sem mostrar chaves
+└── testes/                      testes automatizados (node --test)
 ```
 
-## Como rodar localmente (esqueleto)
+O MVP aprovado continua sendo a referência visual e de fluxo das telas.
+Este pacote entrega o backend + banco + regras no estado atual; ligar as
+telas de produção (app nas lojas/painel publicado) usa as rotas de
+`docs/api.md`. Pagamento real, lojas, hospedagem e e-mail dependem das
+contas do proprietário (`docs/pendencias-proprietario.md`).
 
-Requer Node 20+.
+## Passo a passo para atualizar a pasta que você já tem
 
-```bash
+Você já tem a pasta `fitmundi` no computador, com o `.env` preenchido.
+**Não apague o `.env`.** Faça assim, um passo de cada vez:
+
+### 1. Guarde o seu `.env`
+Na pasta atual `fitmundi`, copie o arquivo `.env` para a Área de Trabalho
+(ou renomeie para `.env.bak` fora da pasta). Ele tem as suas chaves do
+Supabase e **não** vem neste pacote.
+
+### 2. Substitua o código
+Extraia o zip novo. Copie **todo o conteúdo** da pasta `fitmundi` nova
+para dentro da sua pasta `fitmundi` atual, substituindo os arquivos.
+Se aparecer um arquivo solto de teste antigo (ex.: `testar-supabase.js`
+na raiz), pode apagar: o novo fica em `scripts/testar-supabase.js`.
+
+### 3. Devolva o seu `.env`
+Cole o `.env` guardado de volta na raiz da pasta `fitmundi`.
+Confira no `.env` (sem mostrar para ninguém):
+- `SUPABASE_URL` termina em **`.supabase.co`** (não `.com`);
+- `SUPABASE_PUBLISHABLE_KEY` e `SUPABASE_SECRET_KEY` preenchidas;
+- `CPF_ENCRYPTION_KEY` e `CPF_HASH_PEPPER` preenchidas com segredos fortes
+  (obrigatórias para cadastro; gere uma vez e guarde cópia no seu cofre —
+  se trocar depois, CPFs já cadastrados não serão encontrados).
+
+### 4. Rode os testes
+No VS Code, terminal dentro da pasta `fitmundi`:
+
+```powershell
 cd backend
-node src/server.js          # sobe em http://localhost:3000
-curl http://localhost:3000/health
-curl http://localhost:3000/api/v1/plans?modality=individual
-cd .. && node --test "testes/*.test.js"
+npm test
 ```
 
-Painel: abra `painel-web/index.html` no navegador (casca visual de referência). Banco: local com a Supabase CLI (`supabase start` + `supabase db reset`, ver `supabase/README.md`) ou PostgreSQL local aplicando `banco-de-dados/schema.sql` e `seed-planos.sql` (sem Auth/RLS/Storage). Produção/homologação: projeto Supabase na conta do proprietário, migrações via `supabase db push`.
+Tem que aparecer tudo verde (`pass 19`, `fail 0`).
 
-## O que já está pronto como referência
+### 5. Aplique a migração nova no Supabase
+No navegador: Supabase → seu projeto → **SQL Editor** → **New query**.
+Abra o arquivo `supabase/migrations/20261214000100_estado_atual_e_permissoes.sql`,
+copie tudo, cole e clique em **Run**.
+Essa migração cria as colunas novas (CREF, foco do corpo, perfil total do
+aluno, presença automática, compartilhamento), atualiza planos/objetivos
+e já concede as permissões da chave secreta.
 
-- MVP funcional aprovado (app + painel com dados salvos) como referência de fluxo e telas — **não** como código de produção.
-- Regras, preços, paleta e textos de suporte fechados (ver `docs/`).
-- Neste pacote: esquema SQL, configuração de planos/objetivos, regras puras com testes, esqueleto de API e cascas visuais.
+> Se um dia o teste responder `403 permission denied for table plans`,
+> rode só o arquivo `supabase/permissoes-service-role.sql` no SQL Editor.
 
-## O que o desenvolvedor precisa implementar p/ produção
+### 6. Teste a ligação com o banco
+Volte ao terminal, na raiz da pasta `fitmundi`:
 
-1. Criar/vincular o projeto Supabase do proprietário (Auth com confirmação de e-mail e SMTP próprio, migrações, RLS testado, buckets privados, backup/restauração testados — `docs/supabase.md`).
-2. Persistência completa ligando API ↔ Supabase, mantendo o backend como autoridade de CPF/teste/preços/assinatura e o isolamento por organização em **todas** as consultas.
-3. Proteção do CPF (hash p/ unicidade + criptografia em repouso; nunca exibir inteiro).
-4. Gateway de pagamento e plataforma de venda por webhook assinado (sem armazenar cartão/CVV), assinaturas, upgrade/downgrade e inadimplência.
-5. App nas lojas (builds assinados com contas do proprietário), painel completo, vídeos de exercícios nos buckets, e-mail transacional e monitoramento.
-6. Termos no perfil do app (Política de Privacidade LGPD, Termos de Uso, Cancelamento/Reembolso CDC) com aceite versionado.
-7. Modo desenvolvedor do proprietário (liberar 15/30/60 dias) e retenção total: sem renovação o acesso suspende, mas nenhum dado é apagado.
+```powershell
+cd ..
+node scripts/testar-supabase.js
+```
 
-Detalhes: `docs/supabase.md`, `docs/regras-negocio.md`, `docs/api.md`, `docs/publicacao-checklist.md`, `docs/pendencias-proprietario.md`.
+O certo é aparecer: **“Banco vinculado: leitura da tabela plans OK”**.
+
+### 7. Suba o backend local
+```powershell
+cd backend
+npm start
+```
+Abra no navegador: `http://localhost:3000/health/database`
+Tem que responder `"ok": true` e `"database": "connected"`.
+Para parar: `Ctrl+C`.
+
+### 8. Suba o código novo no GitHub
+Na raiz da pasta `fitmundi`:
+
+```powershell
+git status
+git add .
+git commit -m "Atualiza FitMundi: backend Supabase, CREF, treino guiado, relatorios e desenvolvedor"
+git push
+```
+
+Antes do `git add .`, confira no `git status` que o `.env` **não**
+aparece na lista. Se aparecer, pare e não suba: o `.gitignore` deste
+pacote bloqueia `.env` e `.env.*`, então ele não deve aparecer.
+
+## Regras atuais resumidas
+
+- **Modalidades:** Individual (CPF) vê só preços Individual; Personal só
+  Personal; Academia só Academia; aluno cadastrado por Personal/Academia
+  não vê preço nenhum, não edita o treino e entra com CPF + código.
+  Cadastro CNPJ pergunta Personal ou Academia. Aluno de academia/personal
+  não paga plano individual: a assinatura da organização cobre.
+- **Personal por CPF:** informa CREF + estado, entra em verificação e só
+  libera alunos/planos depois que o proprietário confere nome, número e
+  situação ativa na consulta oficial CONFEF/CREF e aprova na área do
+  desenvolvedor. Recusado continua usuário comum, sem apagar dados.
+- **Objetivos:** 1 principal (define o método) + 1 secundário opcional +
+  1 ênfase de fortalecimento opcional **dentro** do treino (ombro, joelho,
+  costas, quadril, tornozelo, core/lombar, punho/cotovelo), com explicação
+  ao selecionar. Incompatíveis mostram “não podem ser juntos, tem que ser
+  um de cada vez”.
+- **Foco do corpo:** mesmas opções para masculino e feminino (pernas,
+  glúteos, peito, costas, ombros, braços, core, panturrilha ou corpo
+  inteiro equilibrado; até 2 regiões). O sexo só sugere o foco inicial
+  editável. Volume extra identificado na região escolhida.
+- **Treino pronto:** Individual/aluno não troca para qualquer exercício.
+  Embaixo de cada exercício só aparecem opções do **mesmo movimento** em
+  outro equipamento (supino reto na barra → fazer com halteres, na polia,
+  na máquina), mantendo séries/repetições/descanso. Personal/Academia têm
+  biblioteca completa (157 exercícios) e troca livre no montador.
+  Quantidade de exercícios muda por objetivo, nível, dias/semana (2x–6x) e
+  duração (1h, 1h30, 2h), com explicação na tela do treino.
+- **Tela do treino:** sem seletor Individual/Personal/Academia, sem
+  “Olá, nome”, exercícios em tela praticamente cheia e barra de tempo/
+  exercício atual compacta e fixa embaixo, acima das abas, sempre visível
+  ao rolar sem cobrir séries nem botões.
+- **Perfil:** só **altura e peso** (opcionais). Medidas antigas ficam
+  preservadas no histórico, sem exibição/edição no perfil. Dicas “Seu
+  norte FitMundi” usam altura/peso/IMC, objetivo e evolução.
+- **Home/relatórios:** calendário (verde claro feito, vermelho claro
+  previsto e não feito), 150 frases motivacionais alternando, aba
+  Relatórios separada e aba “Assinatura”.
+- **Painel:** “Gerar relatórios” com filtro todos os alunos ou um aluno
+  pelo nome, período, dias frequentou/não foi, evolução e CSV; presença
+  automática ao iniciar e finalizar o treino no app; Alunos → Ver perfil
+  com informações totais (WhatsApp, primeira vez ou já treinava, há quanto
+  tempo, plano mensal/trimestral/anual, frequência 2x/3x/5x/5x+sábado/
+  5x+sábado+domingo, outra atividade, problema em parte do corpo com
+  “se tem conte pra nós onde é”, objetivo nas palavras do aluno).
+- **Compartilhamento:** 9 filtros (incl. “Escrever na imagem” com texto
+  livre), 6 fontes, 6 posições das informações e 5 layouts por filtro;
+  cartão mostra só treino, duração, peso total quando há cargas, data e
+  marca — sem exercícios, intensidade, objetivo ou método.
+- **Desenvolvedor:** proprietário vê usuários cadastrados (modalidade,
+  CREF, teste/assinatura), adiciona 15/30/60 dias de teste sem cobrança,
+  revoga e confere a fila de CREF. **Dados nunca são apagados** por falta
+  de renovação ou fim de teste/liberação: acesso suspende e volta intacto.
+- **Preços:** de/por no padrão 9,99 em `backend/src/config/plans.js`
+  (Individual, Personal 10/15/20, Academia 50–1.500 com blocos de 500 e
+  10% off, anuais 12x). Teste grátis de 7 dias sem cobrança automática;
+  painel limitado a 10 alunos no teste. Suporte WhatsApp (17) 99600-1750,
+  fila de espera, mensagens ilimitadas.
+
+Detalhes: `docs/api.md`, `docs/regras-negocio.md`,
+`docs/regras-treino-compartilhamento.md`, `docs/supabase.md`,
+`docs/testes-e-aceite.md`.

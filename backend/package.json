@@ -1,14 +1,13 @@
 {
   "name": "fitmundi-backend",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
-  "description": "Backend/API do FitMundi — código-base para o desenvolvedor",
-  "engines": {
-    "node": ">=20"
-  },
+  "description": "Backend/API do FitMundi — Node puro ligado ao Supabase via REST",
+  "engines": { "node": ">=20" },
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "node --test \"../testes/*.test.js\""
+    "test": "node --test \"../testes/*.test.js\"",
+    "testar-supabase": "node ../scripts/testar-supabase.js"
   }
 }
