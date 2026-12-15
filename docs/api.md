@@ -22,9 +22,10 @@ cliente. Erros: `{ "error": "...", "code": "...", "hint": "..." }`.
 ## Cadastro e login
 | Rota | Corpo / regra |
 |---|---|
-| `POST /api/v1/auth/register` | `modality`, `name`, `email`, `password` (8+), `cpf`, `sex`, `goals`, `bodyFocus`, `daysPerWeek`, `experience`, `durationMin`, `heightCm`, `weightKg`; Academia/Personal CNPJ: `cnpj` + `businessName`; Personal sem CNPJ: `cref` + `crefState` (entra em verificação); Individual com e-book: `ebookPurchased: true` libera teste de 7 dias (um por CPF) |
-| `POST /api/v1/auth/login` | `email` + `password` → tokens do Supabase + conta/acesso |
-| `POST /api/v1/auth/student-login` | Aluno cadastrado: `cpf` + `accessCode` → token `fm_...` |
+| `POST /api/v1/auth/register` | `modality`, `name`, `email`, `password` (8+), `cpf`, `sex`, `goals`, `bodyFocus`, `daysPerWeek`, `experience`, `durationMin`, `heightCm`, `weightKg`; Academia/Personal CNPJ: `cnpj` + `businessName`; Personal sem CNPJ: `cref` + `crefState` (entra em verificação). **Toda modalidade nasce `registrationStatus: pendente`**: sem uso e sem teste até o desenvolvedor aprovar; na aprovação começa o teste da modalidade (Individual com e-book `ebookPurchased: true`: 7 dias, um por CPF; painel: 7 dias até 10 alunos) |
+| `POST /api/v1/auth/login` | `email` + `password` → tokens do Supabase + conta/acesso + `registrationStatus`/`usable`/`message`; pendente ou negado entra só para ver o status — rotas de uso (semana, finalizar treino, calendário, compartilhamento, painel, preços) respondem `403 registration_pending`/`registration_denied` |
+| `POST /api/v1/auth/student-login` | Aluno cadastrado: `cpf` + `accessCode` → token `fm_...` + `refreshToken` `fmr_...` |
+| `POST /api/v1/auth/refresh` | `refreshToken` → novos tokens + conta/aluno (com `equipmentPreference`). Conta usa o refresh do Supabase Auth; aluno cadastrado usa o refresh próprio com **rotação** (o antigo deixa de valer) |
 
 CPF único protegido: hash HMAC p/ unicidade, AES-256-GCM p/ recuperação,
 só máscara na exibição. Senha fica no Supabase Auth, nunca na tabela.
@@ -35,10 +36,18 @@ só máscara na exibição. Senha fica no Supabase Auth, nunca na tabela.
 | `GET /api/v1/me` | Conta, modalidade, CREF, objetivos, foco, acesso (teste/assinatura/liberação) |
 | `PATCH /api/v1/me/profile` | Dados, objetivos, foco e **só altura/peso**; devolve dicas do norte. Aluno cadastrado não edita (profissional define) |
 | `POST /api/v1/me/cref` | Personal por CPF corrige/reenvia CREF para verificação |
-| `GET /api/v1/me/week` | Semana pronta + modo de troca (`guided_same_movement` ou `free`) + explicação da quantidade de exercícios |
+| `GET /api/v1/me/week` | **Fonte completa do treino exibido, vinda do banco** (`source: banco`, `persisted: true`, cada dia com `workoutId` e exercícios completos: séries/reps/descanso/observação/dica/opções guiadas). Aluno com treino do painel vê exatamente o montado/padrão salvo; Individual gera pelo perfil uma vez, salva e relê do banco (mudou o perfil, salva a nova e arquiva a antiga) + modo de troca + explicação da quantidade |
 | `GET /api/v1/me/calendar?year=&month=` | Calendário verde claro/vermelho claro |
-| `POST /api/v1/workouts/finish` | `workoutName`, `intensity` obrigatória (6 tipos), `comment` opcional, `setLogs` (carga×reps = peso total); grava sessão e **presença automática** do dia |
-| `POST /api/v1/share-cards` | `model`, `layout` 1–5, `position`, `font`, `customText`, `sessionId` opcional |
+| `POST /api/v1/workouts/finish` | `workoutName`, `intensity` obrigatória (6 tipos), `comment` opcional, `setLogs` (carga×reps = peso total), `exercisesSnapshot`; ou `progressId` p/ finalizar o treino em andamento salvo. Grava sessão no histórico e **presença automática** do dia, **sem duplicar** se finalizar de novo |
+| `POST\|PUT\|PATCH /api/v1/workouts/progress` | Salva o **treino em andamento no banco**: `workoutId`, exercício atual (índice/nome), `exercisesSnapshot`, `setLogs` (séries/cargas/reps), `observations`, `startedAt`, pausa (`status: pausado`, `pausedAt`, `accumulatedPauseSeconds`) e descanso (`restEndsAt`/`restSecondsRemaining`). Bloquear o celular ou recarregar não perde |
+| `GET /api/v1/workouts/progress` | Restaura o treino em andamento da conta (ou `progress: null`) |
+| `DELETE /api/v1/workouts/progress` | Descarta o andamento (preservado no banco, histórico intacto) |
+| `POST /api/v1/workouts/progress/finish` | Finaliza a partir do andamento salvo (`progressId` + `intensity`): vira histórico + presença automática, sem duplicar |
+| `GET /api/v1/me/history?limit=&offset=&from=&to=` | Histórico detalhado individual: sessões com intensidade, comentário, duração, peso total, snapshot e séries |
+| `GET /api/v1/me/history/:id` | Uma sessão detalhada (só a própria; isolamento por conta) |
+| `POST /api/v1/share-cards/photo` | Foto do cartão p/ o **Storage privado** (`user-photos`): `dataUrl` ou `photoBase64` + `contentType` (JPG/PNG/WebP, máx. 8 MB), `sessionId` opcional → `photoPath` + URL assinada de 1h |
+| `POST /api/v1/share-cards` | `model`, `layout` 1–5, `position`, `font`, `customText`, `sessionId`, `photoPath` (só da própria pasta), `photoTransform`; salva cartão + dados do treino e devolve URL assinada da foto |
+| `GET /api/v1/share-cards?sessionId=` / `GET /api/v1/share-cards/:id` | Cartões salvos da conta, com URL assinada da foto |
 
 ## Painel Personal/Academia (logado, CREF aprovado se Personal CPF)
 | Rota | O que faz |
@@ -48,6 +57,14 @@ só máscara na exibição. Senha fica no Supabase Auth, nunca na tabela.
 | `GET /api/v1/panel/students/:id` | Ver perfil: informações totais do aluno |
 | `PATCH /api/v1/panel/students/:id` | Edita perfil total/objetivos/foco |
 | `POST /api/v1/panel/attendance` | Presença manual do profissional (qual treino foi feito) |
+| `GET /api/v1/panel/templates` | 8 treinos padrão pré-montados com a semana de cada um |
+| `GET\|POST /api/v1/panel/workouts` | Lista / **monta e salva** treino do painel (`label`, `focus`, `method`, `dayIndex`, `exercises[]` com observação; `studentId` já atribui). Troca livre na biblioteca completa |
+| `GET\|PATCH\|DELETE /api/v1/panel/workouts/:id` | Ver / editar (exercícios inclusive) / **arquivar** (nunca apaga; atribuições desativadas) — só da própria organização |
+| `POST /api/v1/panel/workouts/:id/assign` | Atribui a `studentId`/`studentIds` (substitui o mesmo dia, histórico preservado) |
+| `GET /api/v1/panel/students/:id/workouts` | Treinos ativos atribuídos ao aluno |
+| `POST /api/v1/panel/students/:id/apply-template` | Aplica padrão pré-montado (`templateKey`): salva a semana no banco e atribui |
+| `POST /api/v1/panel/students/:id/generate-week` | Gera a semana pelo perfil do aluno (objetivos/foco/equipamento), salva e atribui |
+| `GET /api/v1/panel/students/:id/history` | Histórico detalhado do aluno (sessões e séries) |
 | `GET\|POST /api/v1/panel/reports` | Filtros: todos ou `studentId`/`studentName`, `from`/`to` ou `days`, `includeEvolution`; devolve previstos/frequentou/não foi, automática/manual, evolução e CSV |
 
 Perfil total do aluno: nome, sexo, e-mail, telefone/WhatsApp, CPF
@@ -60,12 +77,27 @@ palavras do aluno.
 ## Área do desenvolvedor (só proprietário)
 | Rota | O que faz |
 |---|---|
-| `GET /api/v1/developer/users?search=&modality=&crefStatus=` | Usuários cadastrados, modalidade, CREF, teste/assinatura/liberação + fila de CREF |
+| `GET /api/v1/developer/registrations?status=pendente\|aprovado\|negado\|todos` | Fila de cadastros aguardando decisão (todas as modalidades), com nome, e-mail, modalidade, empresa e CPF mascarado |
+| `POST /api/v1/developer/registrations/review` | `accountId`, `decision` aprovado/negado, `note` opcional. Aprovado usa normalmente e o teste da modalidade começa na aprovação; negado fica sem uso, dados preservados, pode reaprovado depois. O cadastro do proprietário não pode ser negado |
+| `GET /api/v1/developer/users?search=&modality=&crefStatus=` | Usuários cadastrados, modalidade, status do cadastro, CREF, teste/assinatura/liberação + filas de cadastro e de CREF |
 | `POST /api/v1/developer/grants` | `accountId`, `days` 15/30/60, `reason` opcional; estende do fim vigente, sem cobrança |
 | `POST /api/v1/developer/grants/:id/revoke` | Revoga liberação (dados preservados) |
 | `POST /api/v1/developer/cref/review` | `accountId`, `decision` aprovado/recusado, `checks {nome, numero, situacaoAtiva}`, `note`; aprovado libera painel + teste de 7 dias |
 
-## Webhooks (ligar com gateway/plataforma)
-`POST /api/v1/webhooks/*` responde 501 até ligar o provedor escolhido:
-validar assinatura, idempotência por event id e só então
-ativar/renovar/suspender. Nunca armazenar cartão/CVV.
+## Webhooks (preparado; pagamento/Lowify dependem do proprietário)
+`POST /api/v1/webhooks/pagamento` e `POST /api/v1/webhooks/venda`
+(ou `/lowify`): **sem segredo no `.env` respondem 501** — nenhuma
+credencial inventada. Com `PAYMENT_GATEWAY_WEBHOOK_SECRET` /
+`SALES_PLATFORM_WEBHOOK_SECRET` (ou `LOWIFY_WEBHOOK_SECRET`)
+configurados pelo proprietário: valida assinatura HMAC-SHA256 do corpo
+bruto (`x-signature`), registra em `webhook_events` com idempotência
+por id do evento (reenvio não duplica), remove campos de cartão/CVV e
+aplica o contrato genérico (assinatura ativada/renovada/cancelada,
+compra do e-book ligada ao CPF). Ao fechar conta/link no provedor,
+ajustar nomes de evento/campos em `handleWebhook`. Nunca armazenar
+cartão/CVV.
+
+Preferência de equipamento: `equipmentPreference` (Barra, Halter,
+Polia/cabo, Máquina, Peso corporal, Elástico, Kettlebell) salva no
+cadastro/perfil/painel, devolvida em login, refresh e `GET /me`, e usada
+na montagem da semana.

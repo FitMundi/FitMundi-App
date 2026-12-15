@@ -96,6 +96,37 @@ function validateCrefReview({ isPlatformOwner, decision, checks } = {}) {
   return { ok: true, decision };
 }
 
+// --- Aprovação de cadastro (todas as modalidades) ---
+// Conta nova nasce "pendente": login reconhece a pessoa, mas não libera
+// uso. Só o desenvolvedor/proprietário aprova ou nega; negado continua
+// sem uso, com todos os dados preservados, e pode ser reaprovado depois.
+// O proprietário é sempre considerado aprovado (nunca fica trancado fora).
+function registrationAccess(account) {
+  if (!account) return { status: null, approved: false, pending: false,
+    denied: false, message: "Conta não encontrada." };
+  const status = account.is_platform_owner ? "aprovado"
+    : (account.registration_status || "aprovado");
+  return {
+    status, approved: status === "aprovado",
+    pending: status === "pendente", denied: status === "negado",
+    message: status === "aprovado"
+      ? "Cadastro aprovado."
+      : status === "negado"
+        ? "Seu cadastro não foi aprovado no momento. Seus dados estão guardados; fale com o suporte pelo WhatsApp (17) 99600-1750."
+        : "Cadastro em análise: aguardando aprovação do desenvolvedor. Assim que for aprovado, você poderá utilizar o aplicativo normalmente.",
+  };
+}
+function validateRegistrationReview({ isPlatformOwner, decision } = {}) {
+  if (!isPlatformOwner)
+    return { ok: false, error: "Apenas o desenvolvedor pode aprovar ou negar cadastros." };
+  const normalized = { aprovado: "aprovado", aprovar: "aprovado",
+    approve: "aprovado", negado: "negado", negar: "negado",
+    recusado: "negado", deny: "negado" }[String(decision || "").toLowerCase()];
+  if (!normalized)
+    return { ok: false, error: "Decisão deve ser aprovado ou negado." };
+  return { ok: true, decision: normalized };
+}
+
 // --- Planos / limites / blocos ---
 function canAddStudent({ inTrial, currentStudents, planStudentLimit, panelReleased = true }) {
   if (!panelReleased)
@@ -255,6 +286,7 @@ function workoutExecutionBar(state, timers = {}) {
 module.exports = {
   validateGoals, methodForGoals, validateBodyFocus,
   visiblePriceModalities, canEditWorkout, workoutSwapMode,
+  registrationAccess, validateRegistrationReview,
   personalCpfAccess, validateCrefRequest, validateCrefReview,
   canAddStudent, academiaBlockMonthlyCents, upgradeChargeCents, downgradeAllowed,
   validateWorkoutFinish, automaticAttendance, totalWeightKg,

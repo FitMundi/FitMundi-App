@@ -61,6 +61,16 @@ Presença automática: iniciar e finalizar o treino no app marca o dia.
 Ver perfil mostra informações totais do aluno (ver docs/api.md).
 
 ## Desenvolvedor e retenção total
+**Aprovação de cadastro (todas as modalidades):** conta nova nasce
+pendente; o login reconhece a pessoa, mas não libera uso nem começa o
+teste. Só o desenvolvedor/proprietário aprova ou nega, independente de
+quem for. Aprovado utiliza o aplicativo normalmente e o teste grátis da
+modalidade começa na aprovação (Personal por CPF continua precisando
+também do CREF aprovado para o painel). Negado fica sem uso, com todos
+os dados preservados, e pode ser reaprovado depois. Aluno cadastrado de
+uma organização pendente/negada também fica sem uso. O login do
+proprietário é marcado no banco com `supabase/desenvolvedor-proprietario.sql`
+(e-mail como identificador; senha só do proprietário, fora do código).
 Só o proprietário vê usuários cadastrados, adiciona 15/30/60 dias de
 teste sem cobrança (estendendo do fim vigente), revoga, vê histórico e
 confere CREF. **Nenhum dado é apagado** por não renovação, fim de teste

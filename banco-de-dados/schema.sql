@@ -26,6 +26,13 @@ CREATE TABLE accounts (
   -- Só o proprietário (modo desenvolvedor). Definido manualmente pelo dono
   -- no painel/SQL do Supabase; NUNCA aceito de cadastro/API pública.
   is_platform_owner BOOLEAN NOT NULL DEFAULT FALSE,
+  -- Aprovação pelo desenvolvedor: conta nova nasce pendente (sem uso),
+  -- aprovado usa normalmente, negado sem uso e dados preservados.
+  registration_status TEXT NOT NULL DEFAULT 'pendente'
+    CHECK (registration_status IN ('pendente','aprovado','negado')),
+  registration_reviewed_at TIMESTAMPTZ,
+  registration_reviewed_by UUID REFERENCES accounts(id),
+  registration_review_note TEXT,
   status TEXT NOT NULL DEFAULT 'active', -- active|suspended (sem apagar dados)
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()

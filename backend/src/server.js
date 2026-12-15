@@ -28,18 +28,20 @@ function send(res, status, body) {
     "Content-Type": "application/json; charset=utf-8",
     "Access-Control-Allow-Origin": process.env.CORS_ORIGIN || "*",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
-    "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
   });
   res.end(JSON.stringify(body));
 }
-function readJson(req) {
+function readRaw(req, limit = 1e6) {
   return new Promise((resolve) => {
     let data = "";
-    req.on("data", (c) => { data += c; if (data.length > 1e6) req.destroy(); });
-    req.on("end", () => {
-      try { resolve(data ? JSON.parse(data) : {}); } catch { resolve(null); }
-    });
+    req.on("data", (c) => { data += c; if (data.length > limit) req.destroy(); });
+    req.on("end", () => resolve(data));
   });
+}
+async function readJson(req, limit = 1e6) {
+  const data = await readRaw(req, limit);
+  try { return data ? JSON.parse(data) : {}; } catch { return null; }
 }
 const bearer = (req) => {
   const header = req.headers.authorization || "";
@@ -135,12 +137,31 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       return send(res, 200, await requireService().studentLogin(body || {}));
     }
+    // Renovação de sessão por refresh token (conta e aluno cadastrado)
+    if (req.method === "POST" && path === "/api/v1/auth/refresh") {
+      const body = await readJson(req);
+      if (!body) return send(res, 400, { error: "JSON inválido." });
+      return send(res, 200, await requireService().refreshSession(body));
+    }
+
+    // Webhooks de pagamento/venda: sem login, com assinatura HMAC.
+    // Preparado; sem segredo no .env responde 501 (conta/link do dono).
+    const webhookMatch = path.match(/^\/api\/v1\/webhooks\/([^/]+)$/);
+    if (req.method === "POST" && webhookMatch) {
+      const rawBody = await readRaw(req);
+      let body = null;
+      try { body = rawBody ? JSON.parse(rawBody) : {}; } catch { body = null; }
+      if (body === null) return send(res, 400, { error: "JSON inválido." });
+      return send(res, 200, await requireService().handleWebhook(
+        webhookMatch[1], { headers: req.headers, rawBody, body }));
+    }
 
     // Daqui em diante: autenticado
     const svc = requireService();
     const auth = await svc.authenticate(bearer(req));
     const body = ["POST", "PATCH", "PUT"].includes(req.method)
-      ? await readJson(req) : {};
+      ? await readJson(req, path === "/api/v1/share-cards/photo" ? 12e6 : 1e6)
+      : {};
     if (body === null) return send(res, 400, { error: "JSON inválido." });
 
     if (req.method === "GET" && path === "/api/v1/me")
@@ -157,8 +178,32 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, await svc.calendar(auth, query));
     if (req.method === "POST" && path === "/api/v1/workouts/finish")
       return send(res, 201, await svc.finishWorkout(auth, body));
+    // Treino em andamento salvo no banco (bloquear/recarregar não perde)
+    if (["POST", "PUT", "PATCH"].includes(req.method) &&
+        path === "/api/v1/workouts/progress")
+      return send(res, 200, await svc.saveWorkoutProgress(auth, body));
+    if (req.method === "GET" && path === "/api/v1/workouts/progress")
+      return send(res, 200, await svc.getWorkoutProgress(auth));
+    if (req.method === "DELETE" && path === "/api/v1/workouts/progress")
+      return send(res, 200, await svc.discardWorkoutProgress(auth));
+    if (req.method === "POST" && path === "/api/v1/workouts/progress/finish")
+      return send(res, 201, await svc.finishWorkout(auth, body));
+    // Histórico detalhado individual
+    if (req.method === "GET" && path === "/api/v1/me/history")
+      return send(res, 200, await svc.myHistory(auth, query));
+    const historyMatch = path.match(/^\/api\/v1\/me\/history\/([^/]+)$/);
+    if (historyMatch && req.method === "GET")
+      return send(res, 200, await svc.mySession(auth, historyMatch[1]));
+    // Cartão de compartilhamento + foto no Storage
+    if (req.method === "POST" && path === "/api/v1/share-cards/photo")
+      return send(res, 201, await svc.uploadSharePhoto(auth, body));
     if (req.method === "POST" && path === "/api/v1/share-cards")
       return send(res, 201, await svc.createShareCard(auth, body));
+    if (req.method === "GET" && path === "/api/v1/share-cards")
+      return send(res, 200, await svc.listShareCards(auth, query));
+    const cardMatch = path.match(/^\/api\/v1\/share-cards\/([^/]+)$/);
+    if (cardMatch && req.method === "GET")
+      return send(res, 200, await svc.getShareCard(auth, cardMatch[1]));
 
     // Painel Personal/Academia
     if (req.method === "GET" && path === "/api/v1/panel/students")
@@ -172,6 +217,47 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, await svc.updateStudent(auth, studentMatch[1], body));
     if (req.method === "POST" && path === "/api/v1/panel/attendance")
       return send(res, 201, await svc.markAttendance(auth, body));
+    // Montagem/atribuição de treino do painel, salva no banco
+    if (req.method === "GET" && path === "/api/v1/panel/templates")
+      return send(res, 200, await svc.panelStandardTemplates(auth));
+    if (req.method === "GET" && path === "/api/v1/panel/workouts")
+      return send(res, 200, await svc.panelListWorkouts(auth, query));
+    if (req.method === "POST" && path === "/api/v1/panel/workouts")
+      return send(res, 201, await svc.panelCreateWorkout(auth, body));
+    const assignMatch = path.match(
+      /^\/api\/v1\/panel\/workouts\/([^/]+)\/assign$/);
+    if (assignMatch && req.method === "POST")
+      return send(res, 200,
+        await svc.panelAssignWorkout(auth, assignMatch[1], body));
+    const workoutMatch = path.match(/^\/api\/v1\/panel\/workouts\/([^/]+)$/);
+    if (workoutMatch && req.method === "GET")
+      return send(res, 200, await svc.panelGetWorkout(auth, workoutMatch[1]));
+    if (workoutMatch && req.method === "PATCH")
+      return send(res, 200,
+        await svc.panelUpdateWorkout(auth, workoutMatch[1], body));
+    if (workoutMatch && req.method === "DELETE")
+      return send(res, 200,
+        await svc.panelArchiveWorkout(auth, workoutMatch[1]));
+    const studentWorkoutsMatch = path.match(
+      /^\/api\/v1\/panel\/students\/([^/]+)\/workouts$/);
+    if (studentWorkoutsMatch && req.method === "GET")
+      return send(res, 200,
+        await svc.panelStudentWorkouts(auth, studentWorkoutsMatch[1]));
+    const studentHistoryMatch = path.match(
+      /^\/api\/v1\/panel\/students\/([^/]+)\/history$/);
+    if (studentHistoryMatch && req.method === "GET")
+      return send(res, 200, await svc.panelStudentHistory(
+        auth, studentHistoryMatch[1], query));
+    const applyTemplateMatch = path.match(
+      /^\/api\/v1\/panel\/students\/([^/]+)\/apply-template$/);
+    if (applyTemplateMatch && req.method === "POST")
+      return send(res, 201, await svc.panelApplyStandardTemplate(
+        auth, applyTemplateMatch[1], body));
+    const generateWeekMatch = path.match(
+      /^\/api\/v1\/panel\/students\/([^/]+)\/generate-week$/);
+    if (generateWeekMatch && req.method === "POST")
+      return send(res, 201,
+        await svc.panelGenerateStudentWeek(auth, generateWeekMatch[1]));
     if (req.method === "GET" && path === "/api/v1/panel/reports")
       return send(res, 200, await svc.panelReports(auth, {
         ...query, includeEvolution: query.includeEvolution !== "false" }));
@@ -179,6 +265,10 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, await svc.panelReports(auth, body));
 
     // Área do desenvolvedor (só proprietário)
+    if (req.method === "GET" && path === "/api/v1/developer/registrations")
+      return send(res, 200, await svc.developerRegistrations(auth, query));
+    if (req.method === "POST" && path === "/api/v1/developer/registrations/review")
+      return send(res, 200, await svc.developerReviewRegistration(auth, body));
     if (req.method === "GET" && path === "/api/v1/developer/users")
       return send(res, 200, await svc.developerUsers(auth, query));
     if (req.method === "POST" && path === "/api/v1/developer/grants")
@@ -189,10 +279,8 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && path === "/api/v1/developer/cref/review")
       return send(res, 200, await svc.developerReviewCref(auth, body));
 
-    // Webhooks: validar assinatura do provedor escolhido antes de ativar.
-    // NUNCA armazenar número de cartão ou CVV.
-    if (req.method === "POST" && path.startsWith("/api/v1/webhooks/"))
-      return send(res, 501, { error: "Webhook a ligar com o gateway/plataforma escolhidos (assinatura + idempotência)." });
+    // Webhooks POST são tratados antes da autenticação (assinatura HMAC
+    // + idempotência). NUNCA armazenar número de cartão ou CVV.
 
     return send(res, 404, { error: "Rota não encontrada." });
   } catch (err) {

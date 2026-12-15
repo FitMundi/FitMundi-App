@@ -32,7 +32,7 @@ function createSupabaseClient({ env = process.env, fetchImpl = globalThis.fetch,
   if (typeof fetchImpl !== "function")
     throw new Error("Node 20+ é necessário (fetch nativo).");
 
-  async function request(pathname, { method = "GET", key = config.secretKey, token = null, body = null, headers = {} } = {}) {
+  async function request(pathname, { method = "GET", key = config.secretKey, token = null, body = null, rawBody = null, contentType = "application/json", headers = {} } = {}) {
     if (!config.url) throw new SupabaseError("SUPABASE_URL não preenchida no .env.", { status: 0 });
     if (!key) throw new SupabaseError("Chave do Supabase não preenchida no .env.", { status: 0 });
     const controller = new AbortController();
@@ -44,10 +44,11 @@ function createSupabaseClient({ env = process.env, fetchImpl = globalThis.fetch,
         headers: {
           apikey: key,
           Authorization: `Bearer ${token || key}`,
-          "Content-Type": "application/json",
+          "Content-Type": contentType,
           ...headers,
         },
-        body: body == null ? undefined : JSON.stringify(body),
+        body: rawBody != null ? rawBody
+          : body == null ? undefined : JSON.stringify(body),
       });
       const text = await res.text();
       let data = null;
@@ -147,6 +148,26 @@ function createSupabaseClient({ env = process.env, fetchImpl = globalThis.fetch,
     // Quem é o dono do token (JWT) enviado pelo app/painel.
     authGetUser(accessToken) {
       return request("/auth/v1/user", { key: config.publishableKey, token: accessToken });
+    },
+    // --- Storage (buckets privados; chave secreta só no servidor) ---
+    // Upload da foto do cartão: caminho <dono>/<sessão>/<arquivo>.
+    storageUpload(bucket, objectPath, buffer, contentType) {
+      const encoded = String(objectPath).split("/").map(encodeURIComponent).join("/");
+      return request(`/storage/v1/object/${bucket}/${encoded}`, {
+        method: "POST", rawBody: buffer, contentType,
+        headers: { "x-upsert": "false", "cache-control": "3600" },
+      });
+    },
+    // URL assinada de curta duração p/ o dono ver a própria foto.
+    async storageSignedUrl(bucket, objectPath, expiresInSeconds = 3600) {
+      const encoded = String(objectPath).split("/").map(encodeURIComponent).join("/");
+      const data = await request(`/storage/v1/object/sign/${bucket}/${encoded}`, {
+        method: "POST", body: { expiresIn: expiresInSeconds },
+      });
+      const signed = data && (data.signedURL || data.signedUrl);
+      if (!signed) return null;
+      return signed.startsWith("http") ? signed
+        : `${config.url}/storage/v1${signed.startsWith("/") ? "" : "/"}${signed}`;
     },
     // Health check do banco: lê 1 plano com a chave secreta.
     async healthCheck() {

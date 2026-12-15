@@ -2,8 +2,14 @@
 
 Código do **FitMundi** (sem hífen) no estado atual do MVP, com o backend
 pronto para vincular ao **banco de dados Supabase** do proprietário:
-cadastro/login, CPF único protegido, modalidades Individual/Personal/
-Academia, Personal por CPF com CREF em verificação, objetivos e foco do
+cadastro/login com **aprovação do desenvolvedor** (conta nova nasce
+pendente e só usa após aprovação), **tudo ligado ao banco**: montagem/
+atribuição de treino do painel, semana do aplicativo vinda do banco,
+foto do cartão no Storage, histórico detalhado, preferência de
+equipamento, renovação de sessão e **treino em andamento salvo** (não
+se perde ao bloquear/recarregar). CPF único protegido, modalidades
+Individual/Personal/Academia, Personal por CPF com CREF em verificação,
+objetivos e foco do
 corpo, biblioteca com opções guiadas, calendário, relatórios, presença
 automática, compartilhamento e área do desenvolvedor.
 
@@ -28,6 +34,7 @@ fitmundi/
 ├── supabase/
 │   ├── migrations/              schema + Auth/RLS/Storage + estado atual
 │   ├── permissoes-service-role.sql  corrige 403 permission denied
+│   ├── desenvolvedor-proprietario.sql  marca SEU login como desenvolvedor
 │   └── seed.sql                 planos/objetivos atuais
 ├── banco-de-dados/              espelho legível do schema/seed
 ├── painel-web/                  casca visual de referência do painel
@@ -76,15 +83,44 @@ cd backend
 npm test
 ```
 
-Tem que aparecer tudo verde (`pass 19`, `fail 0`).
+Tem que aparecer tudo verde (`pass 29`, `fail 0`).
 
-### 5. Aplique a migração nova no Supabase
+### 5. Aplique as migrações novas no Supabase (na ordem, uma de cada vez)
 No navegador: Supabase → seu projeto → **SQL Editor** → **New query**.
-Abra o arquivo `supabase/migrations/20261214000100_estado_atual_e_permissoes.sql`,
-copie tudo, cole e clique em **Run**.
-Essa migração cria as colunas novas (CREF, foco do corpo, perfil total do
-aluno, presença automática, compartilhamento), atualiza planos/objetivos
-e já concede as permissões da chave secreta.
+Para cada arquivo abaixo: abra, copie tudo, cole, clique em **Run** e
+espere o sucesso antes do próximo (se já rodou algum, pode rodar de novo
+sem problema):
+
+1. `supabase/migrations/20261214000100_estado_atual_e_permissoes.sql` —
+   colunas novas (CREF, foco do corpo, perfil total do aluno, presença
+   automática, compartilhamento), planos/objetivos e permissões.
+2. `supabase/migrations/20261214000200_aprovacao_cadastro.sql` —
+   **aprovação de cadastro**: conta nova de qualquer modalidade nasce
+   pendente e só utiliza o aplicativo depois que você aprovar. Contas
+   que já existiam ficam aprovadas (ninguém é trancado).
+3. `supabase/migrations/20261214000300_ligacao_completa_banco.sql` —
+   **ligação completa**: treino montado/atribuído do painel, semana do
+   aplicativo vinda do banco, foto do cartão no Storage privado,
+   histórico detalhado, preferência de equipamento, refresh do aluno e
+   **treino em andamento salvo** (exercício atual, séries/cargas/reps,
+   observações, início, pausas, descanso e status). Nada é apagado:
+   treino substituído é arquivado e atribuição antiga desativada.
+
+### 5b. Marque o seu cadastro como desenvolvedor
+O desenvolvedor tem login e senha próprios, como um cadastro normal.
+Primeiro **cadastre-se no aplicativo** com o seu e-mail e uma senha
+criada por você (a senha nunca vai no código nem em chat); seu cadastro
+nasce pendente, igual ao de todo mundo. Depois abra
+`supabase/desenvolvedor-proprietario.sql`, **confira se o e-mail dele é
+mesmo o do seu cadastro** (`usefitmundi@hotmail.com`; se for outro,
+troque só o e-mail nas linhas marcadas), cole no SQL Editor e clique em
+**Run**. Esse código não cria conta nem senha: só marca a sua conta já
+cadastrada como desenvolvedor/proprietário e aprovada. No fim tem que
+aparecer `is_platform_owner = true` e `registration_status = aprovado`.
+Se a conta ainda não existir, o código avisa e não muda nada:
+cadastre-se no aplicativo primeiro e rode de novo.
+É esse login que vê a fila de cadastros pendentes, aprova/nega cada um,
+vê usuários, libera dias e confere CREF — sem nunca ficar pendente.
 
 > Se um dia o teste responder `403 permission denied for table plans`,
 > rode só o arquivo `supabase/permissoes-service-role.sql` no SQL Editor.
@@ -114,13 +150,19 @@ Na raiz da pasta `fitmundi`:
 ```powershell
 git status
 git add .
-git commit -m "Atualiza FitMundi: backend Supabase, CREF, treino guiado, relatorios e desenvolvedor"
+git commit -m "Ligacao completa com o banco: treinos, foto, historico, refresh e treino em andamento"
 git push
 ```
 
 Antes do `git add .`, confira no `git status` que o `.env` **não**
 aparece na lista. Se aparecer, pare e não suba: o `.gitignore` deste
 pacote bloqueia `.env` e `.env.*`, então ele não deve aparecer.
+O Render está ligado ao GitHub (Auto-Deploy On Commit): depois do
+`git push`, o backend novo sobe sozinho em fitmundi-app.onrender.com.
+Confira em Render → Deploys até aparecer **Live**; depois abra
+`https://fitmundi-app.onrender.com/health/database` e veja `"ok": true`.
+Ordem segura: primeiro as migrações + SQL do desenvolvedor no Supabase,
+depois o `git push` (o backend novo espera as colunas novas no banco).
 
 ## Regras atuais resumidas
 
@@ -170,10 +212,38 @@ pacote bloqueia `.env` e `.env.*`, então ele não deve aparecer.
   livre), 6 fontes, 6 posições das informações e 5 layouts por filtro;
   cartão mostra só treino, duração, peso total quando há cargas, data e
   marca — sem exercícios, intensidade, objetivo ou método.
+- **Aprovação de cadastro:** toda conta nova (Individual, Personal ou
+  Academia) nasce **pendente**: o login reconhece a pessoa e mostra que
+  está em análise, mas não libera uso nem começa o teste. O
+  desenvolvedor aprova ou nega na fila (`GET /api/v1/developer/registrations`,
+  `POST /api/v1/developer/registrations/review`). Aprovado usa
+  normalmente e o teste grátis da modalidade começa na aprovação
+  (Personal por CPF ainda precisa do CREF aprovado p/ o painel).
+  Negado fica sem uso, dados preservados, e pode ser reaprovado depois.
 - **Desenvolvedor:** proprietário vê usuários cadastrados (modalidade,
-  CREF, teste/assinatura), adiciona 15/30/60 dias de teste sem cobrança,
-  revoga e confere a fila de CREF. **Dados nunca são apagados** por falta
-  de renovação ou fim de teste/liberação: acesso suspende e volta intacto.
+  status do cadastro, CREF, teste/assinatura), aprova/nega cadastros,
+  adiciona 15/30/60 dias de teste sem cobrança, revoga e confere a fila
+  de CREF. **Dados nunca são apagados** por cadastro negado, falta de
+  renovação ou fim de teste/liberação: acesso suspende e volta intacto.
+- **Tudo no banco:** painel monta/edita/arquiva e atribui treino
+  (montado, padrão pré-montado ou gerado pelo perfil), salvo em
+  `workouts`/`workout_exercises`/`workout_assignments` com isolamento
+  por organização; `GET /api/v1/me/week` é a fonte completa do treino
+  exibido; foto do cartão sobe p/ o Storage privado `user-photos` e o
+  cartão guarda caminho + dados, com URL assinada de 1h; histórico
+  detalhado em `GET /api/v1/me/history` (e do aluno no painel);
+  `equipmentPreference` salva e devolvida no login/refresh/`/me`;
+  sessão renova por `POST /api/v1/auth/refresh` (aluno com rotação).
+- **Treino em andamento não se perde:** o aplicativo salva o andamento
+  no banco (`POST /api/v1/workouts/progress`) a cada série/pausa/
+  descanso; bloquear o celular, recarregar ou trocar de aparelho
+  restaura de onde parou (`GET` na mesma rota). Finalizar vira
+  histórico + presença automática sem duplicar.
+- **Pagamento/Lowify:** fora por dependerem da sua conta/link. O
+  webhook está preparado (`/api/v1/webhooks/pagamento|venda|lowify`):
+  sem segredo no `.env` responde 501; com segredo, valida assinatura,
+  não duplica evento e ativa/renova/suspende. Nenhuma credencial
+  inventada e nunca guardar cartão/CVV.
 - **Preços:** de/por no padrão 9,99 em `backend/src/config/plans.js`
   (Individual, Personal 10/15/20, Academia 50–1.500 com blocos de 500 e
   10% off, anuais 12x). Teste grátis de 7 dias sem cobrança automática;

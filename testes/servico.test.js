@@ -75,7 +75,10 @@ test("fluxo completo: cadastro, CREF, aluno, presença, relatório, dev", async 
     experience: "intermediario", durationMin: 90,
     heightCm: 165, weightKg: 65, ebookPurchased: true });
   assert.equal(individual.account.modality, "individual");
-  assert.ok(individual.account.access.trialEndsAt);
+  // Cadastro nasce pendente: sem uso e sem teste até o desenvolvedor aprovar
+  assert.equal(individual.registrationStatus, "pendente");
+  assert.equal(individual.account.access.usable, false);
+  assert.equal(individual.account.access.trialEndsAt, null);
   assert.equal(JSON.stringify(db.tables.cpf_registry).includes("52998224725"), false);
   await assert.rejects(() => svc.register({ modality: "individual",
     name: "Outra Pessoa", email: "outra@exemplo.com",
@@ -88,14 +91,25 @@ test("fluxo completo: cadastro, CREF, aluno, presença, relatório, dev", async 
     password: "senha-forte-teste", cpf: "987.654.321-00", sex: "masculino",
     cref: "123456-G", crefState: "SP" });
   assert.equal(personal.account.crefStatus, "pendente");
+  assert.equal(personal.account.registrationStatus, "pendente");
   assert.equal(personal.account.access.panelReleased, false);
 
   // Proprietário (criado direto no banco falso, como no Supabase)
   const owner = await db.insert("accounts", { kind: "individual",
-    email: "dono@exemplo.com", is_platform_owner: true, status: "active" });
+    email: "dono@exemplo.com", is_platform_owner: true, status: "active",
+    registration_status: "aprovado" });
   const ownerAuth = { account: owner, kind: "individual" };
+  const queue = await svc.developerRegistrations(ownerAuth, {});
+  assert.equal(queue.registrations.length, 2);
+  const approvedIndividual = await svc.developerReviewRegistration(ownerAuth, {
+    accountId: individual.account.id, decision: "aprovado" });
+  assert.equal(approvedIndividual.trialStarted, true);
+  assert.ok(approvedIndividual.account.access.trialEndsAt);
+  await svc.developerReviewRegistration(ownerAuth, {
+    accountId: personal.account.id, decision: "aprovado" });
   const users = await svc.developerUsers(ownerAuth, {});
   assert.equal(users.users.length, 3);
+  assert.equal(users.registrationQueue.length, 0);
   assert.equal(users.crefQueue.length, 1);
   assert.equal(JSON.stringify(users).includes("cpf_hash"), false);
 
@@ -150,7 +164,7 @@ test("fluxo completo: cadastro, CREF, aluno, presença, relatório, dev", async 
   const grant = await svc.developerGrant(ownerAuth, {
     accountId: individual.account.id, days: 30, reason: "teste" });
   assert.equal(grant.grant.days, 30);
-  assert.ok(new Date(grant.grant.ends_at) > new Date(individual.account.access.trialEndsAt));
+  assert.ok(new Date(grant.grant.ends_at) > new Date(approvedIndividual.account.access.trialEndsAt));
   const revoked = await svc.developerRevokeGrant(ownerAuth, grant.grant.id);
   assert.ok(revoked.grant.revoked_at);
 });
