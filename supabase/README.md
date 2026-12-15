@@ -11,8 +11,11 @@ Ordem de aplicação em banco novo:
    painel salvo/atribuído, semana do banco, foto do cartão no Storage,
    histórico detalhado, equipamento, refresh do aluno e treino em
    andamento salvo)
-6. `seed.sql` (planos/objetivos atuais; a migração 3 já aplica os valores)
-7. `desenvolvedor-proprietario.sql` (marca o login do proprietário como
+6. `migrations/20261214000400_trials_created_at.sql` (adiciona
+   `created_at`/`updated_at` em `trials`; corrige o erro
+   `column trials.created_at does not exist` no cadastro)
+7. `seed.sql` (planos/objetivos atuais; a migração 3 já aplica os valores)
+8. `desenvolvedor-proprietario.sql` (marca o login do proprietário como
    desenvolvedor; conferir o e-mail antes de rodar)
 
 Banco que já existe (projeto do proprietário): aplicar as migrações que

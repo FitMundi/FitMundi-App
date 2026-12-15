@@ -83,7 +83,7 @@ cd backend
 npm test
 ```
 
-Tem que aparecer tudo verde (`pass 29`, `fail 0`).
+Tem que aparecer tudo verde (`pass 31`, `fail 0`).
 
 ### 5. Aplique as migrações novas no Supabase (na ordem, uma de cada vez)
 No navegador: Supabase → seu projeto → **SQL Editor** → **New query**.
@@ -105,6 +105,10 @@ sem problema):
    **treino em andamento salvo** (exercício atual, séries/cargas/reps,
    observações, início, pausas, descanso e status). Nada é apagado:
    treino substituído é arquivado e atribuição antiga desativada.
+4. `supabase/migrations/20261214000400_trials_created_at.sql` —
+   **correção do erro `column trials.created_at does not exist`** ao
+   criar conta: adiciona `created_at`/`updated_at` à tabela `trials`
+   (que nasceu sem essas colunas). Pode rodar de novo sem problema.
 
 ### 5b. Marque o seu cadastro como desenvolvedor
 O desenvolvedor tem login e senha próprios, como um cadastro normal.

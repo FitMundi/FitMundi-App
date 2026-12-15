@@ -113,10 +113,14 @@ function createFitMundiService({ db, env = process.env } = {}) {
         or: orgId ? `(account_id.eq.${accountId},organization_id.eq.${orgId})`
                   : `(account_id.eq.${accountId})`,
         order: "created_at.desc" }),
+      // trials nasceu sem created_at (só starts_at/ends_at): ordenar por
+      // starts_at, coluna que sempre existiu. A migração
+      // 20261214000400 adiciona created_at/updated_at ao banco, mas o
+      // cadastro não pode depender dela para funcionar.
       db.select("trials", { select: "*",
         or: orgId ? `(account_id.eq.${accountId},organization_id.eq.${orgId})`
                   : `(account_id.eq.${accountId})`,
-        order: "created_at.desc" }),
+        order: "starts_at.desc" }),
       db.select("developer_access_grants", { select: "*",
         or: orgId ? `(account_id.eq.${accountId},organization_id.eq.${orgId})`
                   : `(account_id.eq.${accountId})`,

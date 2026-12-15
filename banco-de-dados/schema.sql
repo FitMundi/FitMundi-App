@@ -233,7 +233,9 @@ CREATE TABLE trials (                    -- teste grátis de 7 dias, sem auto-co
   student_limit INT,                     -- 10 no painel Personal/Academia
   starts_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   ends_at TIMESTAMPTZ NOT NULL DEFAULT now() + INTERVAL '7 days',
-  converted_at TIMESTAMPTZ
+  converted_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX one_trial_per_cpf ON trials(cpf_hash) WHERE cpf_hash IS NOT NULL;
 
