@@ -1,5 +1,8 @@
 -- ============================================================
 -- FitMundi — marcar o SEU cadastro como DESENVOLVEDOR/proprietário
+-- (alternativa pelo e-mail; o caminho principal é pelo seu CPF, no seu
+-- computador: node scripts/vincular-desenvolvedor-cpf.js — o CPF é
+-- digitado sem aparecer na tela e nunca vai para chat/log)
 -- ============================================================
 -- O desenvolvedor tem login e senha próprios, como um cadastro normal
 -- (Supabase Auth). Este código NÃO cria conta, NÃO cria senha e não

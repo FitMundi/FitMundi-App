@@ -92,6 +92,49 @@ de banco na mão nem reutilizar a senha em outro serviço.
   manualmente pelo dono (painel/SQL) na própria conta; liberações de
   15/30/60 dias ficam em `developer_access_grants`, escritas só pelo backend.
 
+### Esqueci minha senha / trocar senha (configuração no painel)
+
+O backend já chama o Supabase Auth (`POST /auth/v1/recover`,
+`PUT /auth/v1/user`); falta só esta configuração **uma vez** no projeto
+do proprietário — sem ela o link do e-mail não volta para o site:
+
+1. **Authentication → URL Configuration**
+   - Site URL: `https://usefitmundi.com.br`
+   - Redirect URLs (allowlist), adicionar exatamente:
+     `https://usefitmundi.com.br/?auth=recovery`
+     (e, se quiser, `https://usefitmundi.com.br/**`). Em homologação,
+     adicionar também a URL de teste. Remover `localhost` em produção.
+   - É para essa URL que o backend manda o link
+     (`PASSWORD_RESET_REDIRECT_URL` no `.env` do backend/Render; padrão
+     já é essa). O Supabase volta com
+     `#access_token=...&type=recovery` no hash; a tela de redefinição lê
+     o token e chama `POST /api/v1/auth/reset-password`.
+2. **Authentication → Email Templates → Reset Password**
+   - Assunto sugerido: `FitMundi — redefina sua senha`
+   - Corpo sugerido (manter `{{ .ConfirmationURL }}`, é o link seguro):
+
+     ```html
+     <h2>Redefinir sua senha do FitMundi</h2>
+     <p>Recebemos um pedido para trocar a senha da sua conta.</p>
+     <p><a href="{{ .ConfirmationURL }}">Clique aqui para criar uma nova senha</a></p>
+     <p>O link vale por tempo limitado e só pode ser usado uma vez.
+     Se você não pediu, ignore este e-mail: sua senha continua a mesma.</p>
+     ```
+
+3. **Authentication → Providers → Email**: deixar **Secure password
+   change** ligado (trocar senha logado exige senha atual ou código por
+   e-mail) e confirmação de e-mail conforme o lançamento.
+4. **SMTP próprio em produção** (Authentication → SMTP Settings):
+   provedor do proprietário com SPF/DKIM/DMARC no domínio — o envio
+   embutido do Supabase é limitado (poucos e-mails/hora) e o link pode
+   cair em spam/atrasar. Testar com um e-mail real depois de configurar.
+
+Comportamento: pedir recuperação responde sempre igual, exista ou não
+a conta (não revela e-mail cadastrado); link expirado pede um novo;
+trocar no perfil exige a senha atual e encerra as outras sessões.
+Aluno cadastrado (CPF + código de acesso) não tem senha de e-mail:
+o personal/academia gera um código novo para ele.
+
 ## Migrações do schema
 
 Fonte de verdade: `supabase/migrations/` (espelho legível em
@@ -185,6 +228,7 @@ salvos** e voltam intactos ao renovar ou receber nova liberação.
 - [ ] Região definida (São Paulo/`sa-east-1` se disponível) e homologação criada
 - [ ] Variáveis configuradas por ambiente; chave secreta só no backend/CI
 - [ ] Auth: confirmação de e-mail, SMTP próprio, URLs reais cadastradas
+- [ ] Auth: redirect `https://usefitmundi.com.br/?auth=recovery` na allowlist + template Reset Password (seção acima) e teste real do link
 - [ ] Migrações aplicadas em homologação, seed rodado, depois produção
 - [ ] RLS testado: acesso cruzado entre organizações bloqueado
 - [ ] Buckets privados conferidos; vídeo só por URL assinada

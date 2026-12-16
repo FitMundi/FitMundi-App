@@ -22,7 +22,7 @@ enabled = true
 site_url = "http://localhost:3000"
 # Produção: cadastrar no painel do Supabase as URLs reais do site/painel e
 # o deep link do app (usefitmundi.com.br) — nunca deixar só localhost.
-additional_redirect_urls = ["http://localhost:3000"]
+additional_redirect_urls = ["http://localhost:3000", "https://usefitmundi.com.br/?auth=recovery", "https://usefitmundi.com.br/**"]
 jwt_expiry = 3600
 enable_refresh_token_rotation = true
 enable_signup = true

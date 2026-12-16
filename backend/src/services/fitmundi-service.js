@@ -11,6 +11,7 @@ const workoutDomain = require("../domain/workout");
 const reportsDomain = require("../domain/reports");
 const G = require("../config/goals");
 const { PLANS, TRIAL, planByCode } = require("../config/plans");
+const notifications = require("../lib/notifications");
 
 class ServiceError extends Error {
   constructor(message, status = 400, code = null) {
@@ -18,6 +19,29 @@ class ServiceError extends Error {
   }
 }
 const fail = (message, status, code) => { throw new ServiceError(message, status, code); };
+// Contrato com o site: 401 + code "session_expired" = access token vencido/
+// revogado. O site renova UMA vez via POST /auth/refresh (refresh token
+// guardado) e repete a MESMA requisição uma vez; se o refresh também
+// responder session_expired, volta p/ o login sem apagar treino/dados.
+// Erro de rede/5xx do Supabase NUNCA vira session_expired (não desloga).
+const failSessionExpired = () =>
+  fail("Sessão expirada. Entre de novo.", 401, "session_expired");
+const isAuthRejected = (err) =>
+  Boolean(err) && [400, 401, 403].includes(Number(err.status));
+const isUniqueViolation = (err) => Boolean(err) &&
+  (String(err.code) === "23505" || Number(err.status) === 409);
+const isMissingColumn = (err) => Boolean(err) &&
+  /column .* does not exist/i.test(String(err.message || ""));
+// expires_at do Supabase (segundos) ou expires_in -> ISO p/ o site renovar
+// antes de vencer, sem depender de relógio/conta própria.
+function accessExpiresAt(session) {
+  if (session && session.expires_at)
+    return new Date(Number(session.expires_at) * 1000).toISOString();
+  if (session && session.expires_in)
+    return new Date(Date.now() + Number(session.expires_in) * 1000)
+      .toISOString();
+  return null;
+}
 const eq = (v) => `eq.${v}`;
 const inList = (values) => `in.(${values.join(",")})`;
 const nowIso = () => new Date().toISOString();
@@ -53,7 +77,8 @@ function validateEquipmentPreference(input) {
   return clean;
 }
 
-function createFitMundiService({ db, env = process.env } = {}) {
+function createFitMundiService({ db, env = process.env, notifyDeveloper,
+  fetchImpl, smtpSend, logger } = {}) {
   if (!db) throw new Error("createFitMundiService precisa do cliente Supabase.");
 
   async function audit(actorAccountId, organizationId, action, entity, entityId, metadata = {}) {
@@ -306,6 +331,19 @@ function createFitMundiService({ db, env = process.env } = {}) {
       // depois também da aprovação do CREF.
       await audit(account.id, organization && organization.id,
         "account_registered", "accounts", account.id, { modality });
+      // Aviso ao desenvolvedor (push no celular + e-mail de reserva).
+      // Sem VAPID/SMTP configurados, só registra em log. Falha do aviso
+      // NUNCA quebra nem atrasa além dos timeouts o cadastro.
+      try {
+        const notify = notifyDeveloper ||
+          ((info) => notifications.notifyDeveloperNewRegistration(
+            { db, env, fetchImpl, smtpSend, logger }, info));
+        await notify({ accountId: account.id, name, email, modality,
+          businessName: input.businessName || null });
+      } catch (err) {
+        const log = logger && logger.warn ? logger.warn : console.warn;
+        log(`[FitMundi aviso] falha inesperada no aviso: ${err.message}`);
+      }
       const bundle = await accountBundle(account);
       return { account: bundle.public, registrationStatus: "pendente",
         message: "Cadastro recebido e em análise. O desenvolvedor precisa aprovar seu cadastro para você utilizar o aplicativo; o teste grátis da sua modalidade começa na aprovação."
@@ -317,8 +355,16 @@ function createFitMundiService({ db, env = process.env } = {}) {
   }
 
   async function login({ email, password } = {}) {
-    const session = await db.authSignIn({
-      email: String(email || "").trim().toLowerCase(), password: String(password || "") });
+    let session;
+    try {
+      session = await db.authSignIn({
+        email: String(email || "").trim().toLowerCase(),
+        password: String(password || "") });
+    } catch (err) {
+      if (isAuthRejected(err))
+        fail("E-mail ou senha incorretos.", 401, "invalid_credentials");
+      throw err;
+    }
     const authUserId = session.user && session.user.id;
     const account = await db.selectOne("accounts", {
       select: "*", auth_user_id: eq(authUserId) });
@@ -327,7 +373,8 @@ function createFitMundiService({ db, env = process.env } = {}) {
     const registration = rules.registrationAccess(account);
     return {
       accessToken: session.access_token, refreshToken: session.refresh_token,
-      expiresIn: session.expires_in, account: bundle.public,
+      expiresIn: session.expires_in, expiresAt: accessExpiresAt(session),
+      account: bundle.public,
       registrationStatus: registration.status,
       // Pendente/negado: login reconhece, mas o uso não é liberado
       // (rotas de uso respondem 403 até o desenvolvedor aprovar).
@@ -342,50 +389,70 @@ function createFitMundiService({ db, env = process.env } = {}) {
     const user = await db.selectOne("users", {
       select: "*", cpf_hash: eq(cpfHash) });
     if (!user || !verifyAccessCode(accessCode, user.access_code_hash))
-      fail("CPF ou código de acesso incorreto.", 401);
+      fail("CPF ou código de acesso incorreto.", 401, "invalid_credentials");
     await requireOrganizationApproved(user.organization_id);
     const token = `fm_${crypto.randomBytes(32).toString("base64url")}`;
     const refreshToken = `fmr_${crypto.randomBytes(32).toString("base64url")}`;
+    const expiresAt = addDaysIso(nowIso(), 30);
+    const refreshExpiresAt = addDaysIso(nowIso(), 90);
     await db.insert("app_sessions", {
       token_hash: hashToken(token), user_id: user.id,
       organization_id: user.organization_id,
-      expires_at: addDaysIso(nowIso(), 30),
+      expires_at: expiresAt,
       refresh_token_hash: hashToken(refreshToken),
-      refresh_expires_at: addDaysIso(nowIso(), 90),
+      refresh_expires_at: refreshExpiresAt,
     }, { returning: false });
     return { accessToken: token, refreshToken, expiresIn: 30 * 86400,
-      student: await publicStudent(user) };
+      expiresAt, refreshExpiresAt, student: await publicStudent(user) };
   }
 
   // Renovação de sessão: conta usa o refresh do Supabase Auth; aluno
   // cadastrado usa o refresh próprio (rotação: o antigo deixa de valer).
   async function refreshSession({ refreshToken } = {}) {
     const token = String(refreshToken || "");
-    if (!token) fail("Sessão expirada. Entre de novo.", 401, "unauthorized");
+    if (!token) failSessionExpired();
     if (token.startsWith("fmr_")) {
       const session = await db.selectOne("app_sessions", {
         select: "*", refresh_token_hash: eq(hashToken(token)) });
       if (!session || session.revoked_at || !session.refresh_expires_at ||
           new Date(session.refresh_expires_at).getTime() <= Date.now())
-        fail("Sessão expirada. Entre de novo.", 401, "unauthorized");
+        failSessionExpired();
       const user = await db.selectOne("users",
         { select: "*", id: eq(session.user_id) });
       if (!user) fail("Aluno não encontrado.", 404);
       await requireOrganizationApproved(user.organization_id);
       const accessToken = `fm_${crypto.randomBytes(32).toString("base64url")}`;
       const newRefresh = `fmr_${crypto.randomBytes(32).toString("base64url")}`;
-      await db.update("app_sessions", { id: eq(session.id) }, {
-        token_hash: hashToken(accessToken),
-        expires_at: addDaysIso(nowIso(), 30),
-        refresh_token_hash: hashToken(newRefresh),
-        refresh_expires_at: addDaysIso(nowIso(), 90),
-      });
+      const expiresAt = addDaysIso(nowIso(), 30);
+      const refreshExpiresAt = addDaysIso(nowIso(), 90);
+      // Rotação condicional: só troca se o refresh guardado ainda for o
+      // apresentado. Dois refreshes ao mesmo tempo com o mesmo token: um
+      // vence; o outro recebe session_expired em vez de invalidar o novo
+      // token do vencedor (o site deve fazer UM refresh por vez e sempre
+      // guardar o refreshToken mais novo).
+      const rotated = await db.update("app_sessions",
+        { id: eq(session.id), refresh_token_hash: eq(hashToken(token)) }, {
+          token_hash: hashToken(accessToken),
+          expires_at: expiresAt,
+          refresh_token_hash: hashToken(newRefresh),
+          refresh_expires_at: refreshExpiresAt,
+        });
+      if (!Array.isArray(rotated) || rotated.length === 0)
+        failSessionExpired();
       return { accessToken, refreshToken: newRefresh,
-        expiresIn: 30 * 86400, student: await publicStudent(user) };
+        expiresIn: 30 * 86400, expiresAt, refreshExpiresAt,
+        student: await publicStudent(user) };
     }
     let session;
     try { session = await db.authRefresh(token); }
-    catch { fail("Sessão expirada. Entre de novo.", 401, "unauthorized"); }
+    catch (err) {
+      // Refresh recusado (vencido/revogado/já rotacionado): login de novo.
+      // Rede/5xx: propaga (502) p/ o site tentar depois sem deslogar.
+      if (isAuthRejected(err)) failSessionExpired();
+      throw err;
+    }
+    if (!session || !session.access_token || !session.refresh_token)
+      failSessionExpired();
     const authUserId = session.user && session.user.id;
     const account = await db.selectOne("accounts", {
       select: "*", auth_user_id: eq(authUserId) });
@@ -394,25 +461,199 @@ function createFitMundiService({ db, env = process.env } = {}) {
     const registration = rules.registrationAccess(account);
     return { accessToken: session.access_token,
       refreshToken: session.refresh_token, expiresIn: session.expires_in,
+      expiresAt: accessExpiresAt(session),
       account: bundle.public, registrationStatus: registration.status,
       usable: bundle.access.usable, message: registration.message };
   }
 
+  // ---------- Senha: esqueci / redefinir pelo link / trocar logado ----------
+  // Link do e-mail volta p/ o site com #access_token=...&type=recovery;
+  // a tela lê o token do hash e chama POST /auth/reset-password.
+  const DEFAULT_RESET_REDIRECT =
+    "https://usefitmundi.com.br/?auth=recovery";
+  function passwordResetRedirectUrl() {
+    const configured = String(env.PASSWORD_RESET_REDIRECT_URL || "").trim();
+    if (!configured) return DEFAULT_RESET_REDIRECT;
+    try {
+      const url = new URL(configured);
+      const okHost = ["usefitmundi.com.br", "www.usefitmundi.com.br"]
+        .includes(url.hostname);
+      const okLocal = ["localhost", "127.0.0.1"].includes(url.hostname);
+      if ((okHost && url.protocol === "https:") ||
+          (okLocal && url.protocol === "http:")) return url.toString();
+    } catch { /* cai no padrão */ }
+    return DEFAULT_RESET_REDIRECT;
+  }
+  function validateNewPassword(newPassword, confirmPassword) {
+    const password = String(newPassword || "");
+    if (password.length < 8)
+      fail("Crie uma senha com pelo menos 8 caracteres.", 422, "weak_password");
+    if (confirmPassword !== undefined && confirmPassword !== null &&
+        String(confirmPassword) !== password)
+      fail("A confirmação não bate com a nova senha.", 422,
+        "password_confirmation_mismatch");
+    return password;
+  }
+  // Claims do JWT (o token já é validado no Supabase via authGetUser):
+  // sessão de recovery traz amr com método "recovery".
+  function tokenClaims(accessToken) {
+    try {
+      const payload = String(accessToken).split(".")[1];
+      if (!payload) return null;
+      return JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    } catch { return null; }
+  }
+  function tokenAuthMethods(accessToken) {
+    const claims = tokenClaims(accessToken);
+    if (!claims || !Array.isArray(claims.amr)) return null;
+    return claims.amr.map((a) => (a && a.method) || a);
+  }
+
+  // Esqueci minha senha: resposta SEMPRE igual, exista ou não a conta
+  // (não revela e-mail cadastrado). Quem envia é o Supabase Auth.
+  async function requestPasswordReset({ email } = {}) {
+    const clean = String(email || "").trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(clean))
+      fail("Informe um e-mail válido.", 422, "invalid_email");
+    try {
+      await db.authRecoverPassword({
+        email: clean, redirectTo: passwordResetRedirectUrl() });
+    } catch { /* genérico de propósito: não revelar existência/erro */ }
+    return { ok: true,
+      message: "Se este e-mail tiver conta no FitMundi, você vai receber " +
+        "um link para redefinir a senha. Confira também o spam." };
+  }
+
+  // Conclui a redefinição com o token de recovery do link do e-mail.
+  async function completePasswordReset(input = {}) {
+    const accessToken = String(input.accessToken || input.token || "");
+    const password = validateNewPassword(
+      input.newPassword || input.password, input.confirmPassword);
+    if (!accessToken || accessToken.startsWith("fm_"))
+      fail("Link de redefinição inválido ou expirado. Peça um novo em " +
+        "\"Esqueci minha senha\".", 401, "password_reset_link_invalid");
+    const methods = tokenAuthMethods(accessToken);
+    if (methods && !methods.includes("recovery"))
+      fail("Este link não é de redefinição de senha. Para trocar a senha " +
+        "logado, use Perfil > Trocar senha.", 401,
+        "password_reset_link_invalid");
+    let authUser;
+    try { authUser = await db.authGetUser(accessToken); }
+    catch {
+      fail("Link de redefinição inválido ou expirado. Peça um novo em " +
+        "\"Esqueci minha senha\".", 401, "password_reset_link_invalid");
+    }
+    const account = await db.selectOne("accounts", {
+      select: "*", auth_user_id: eq(authUser.id) });
+    if (!account)
+      fail("Link de redefinição inválido ou expirado. Peça um novo em " +
+        "\"Esqueci minha senha\".", 401, "password_reset_link_invalid");
+    try {
+      await db.authUpdatePassword(accessToken, { password });
+    } catch (err) {
+      if (err && (err.status === 401 || err.status === 403))
+        fail("Link de redefinição inválido ou expirado. Peça um novo em " +
+          "\"Esqueci minha senha\".", 401, "password_reset_link_invalid");
+      if (err && err.status === 422)
+        fail("Senha recusada: use pelo menos 8 caracteres e diferente " +
+          "da anterior.", 422, "weak_password");
+      throw err;
+    }
+    await audit(account.id, null, "password_reset_completed",
+      "accounts", account.id, {});
+    return { ok: true,
+      message: "Senha redefinida. Entre com seu e-mail e a nova senha." };
+  }
+
+  // Trocar senha logado (Perfil): exige a senha atual (ou o código nonce
+  // enviado por e-mail) além da sessão válida — token roubado não basta.
+  async function changePassword(auth, input = {}, accessToken) {
+    if (!auth || !auth.account)
+      fail("Aluno cadastrado entra com CPF e código de acesso: peça um " +
+        "código novo ao seu personal/academia.", 403,
+        "student_access_code_only");
+    const password = validateNewPassword(
+      input.newPassword || input.password, input.confirmPassword);
+    const currentPassword = String(input.currentPassword || "");
+    const nonce = String(input.nonce || "").trim();
+    if (!currentPassword && !nonce)
+      fail("Informe sua senha atual para trocar a senha.", 422,
+        "current_password_required");
+    if (currentPassword && currentPassword === password)
+      fail("A nova senha precisa ser diferente da atual.", 422,
+        "password_unchanged");
+    if (!accessToken || String(accessToken).startsWith("fm_"))
+      failSessionExpired();
+    if (currentPassword) {
+      try {
+        await db.authSignIn({ email: auth.account.email,
+          password: currentPassword });
+      } catch {
+        fail("Senha atual incorreta.", 401, "current_password_incorrect");
+      }
+    }
+    try {
+      await db.authUpdatePassword(accessToken, {
+        password, currentPassword: currentPassword || undefined,
+        nonce: nonce || undefined });
+    } catch (err) {
+      if (err && err.status === 422)
+        fail("Não foi possível trocar: confira a senha atual/código e " +
+          "use uma nova senha com pelo menos 8 caracteres.", 422,
+          "password_change_rejected");
+      if (err && (err.status === 401 || err.status === 403))
+        failSessionExpired();
+      throw err;
+    }
+    await audit(auth.account.id, null, "password_changed",
+      "accounts", auth.account.id, {});
+    return { ok: true,
+      message: "Senha alterada. As outras sessões foram encerradas." };
+  }
+
+  // Código por e-mail p/ confirmar a troca quando o Supabase exigir
+  // reautenticação (secure password change / sessão antiga).
+  async function requestPasswordReauthentication(auth, accessToken) {
+    if (!auth || !auth.account)
+      fail("Aluno cadastrado entra com CPF e código de acesso.", 403,
+        "student_access_code_only");
+    if (!accessToken || String(accessToken).startsWith("fm_"))
+      failSessionExpired();
+    await db.authReauthenticate(accessToken);
+    return { ok: true,
+      message: "Enviamos um código de confirmação para o seu e-mail." };
+  }
+
   async function authenticate(token) {
-    if (!token) fail("Sessão expirada. Entre de novo.", 401, "unauthorized");
+    if (!token) failSessionExpired();
     if (String(token).startsWith("fm_")) {
       const session = await db.selectOne("app_sessions", {
         select: "*", token_hash: eq(hashToken(token)) });
-      if (!session || session.revoked_at ||
+      if (!session || session.revoked_at || !session.expires_at ||
           new Date(session.expires_at).getTime() <= Date.now())
-        fail("Sessão expirada. Entre de novo.", 401, "unauthorized");
+        failSessionExpired();
       const user = await db.selectOne("users", { select: "*", id: eq(session.user_id) });
       if (!user) fail("Aluno não encontrado.", 404);
       await requireOrganizationApproved(user.organization_id);
       return { kind: "enrolled_student", user,
                organizationId: user.organization_id, account: null };
     }
-    const authUser = await db.authGetUser(token);
+    // JWT de conta vence rápido (~1h no Supabase): treino longo, celular
+    // bloqueado ou app reaberto no dia seguinte chegam aqui vencidos.
+    // exp vencido ou recusa do Supabase = 401 session_expired (o site
+    // renova pelo refresh e repete), nunca o erro cru "invalid JWT".
+    const claims = tokenClaims(token);
+    if (claims && Number(claims.exp) &&
+        Number(claims.exp) * 1000 <= Date.now())
+      failSessionExpired();
+    let authUser;
+    try { authUser = await db.authGetUser(token); }
+    catch (err) {
+      if (err && [401, 403].includes(Number(err.status)))
+        failSessionExpired();
+      throw err; // rede/5xx não desloga ninguém
+    }
+    if (!authUser || !authUser.id) failSessionExpired();
     const account = await db.selectOne("accounts", {
       select: "*", auth_user_id: eq(authUser.id) });
     if (!account) fail("Conta não encontrada para este login.", 404);
@@ -668,52 +909,172 @@ function createFitMundiService({ db, env = process.env } = {}) {
     return myWeekFromDatabase(auth);
   }
 
+  // Presença automática do dia, sem duplicar: se já existe presença do
+  // dia (automática ou manual do profissional), devolve a existente.
+  async function ensureAutomaticAttendance(auth, user, session, input,
+      startedAt, finishedAt) {
+    const attendance = rules.automaticAttendance({
+      startedAt, finishedAt, intensity: input.intensity || session.intensity });
+    if (!attendance.ok) return null;
+    const findExisting = () => db.selectOne("attendance", {
+      select: "*", student_user_id: eq(user.id),
+      attended_on: eq(attendance.attendedOn) });
+    const existing = await findExisting();
+    if (existing) return existing;
+    try {
+      return await db.insert("attendance", {
+        organization_id: user.organization_id || null,
+        account_id: auth.account ? auth.account.id : null,
+        student_user_id: user.id,
+        workout_id: input.workoutId || session.workout_id || null,
+        workout_name: input.workoutName || session.workout_name || "Treino",
+        session_id: session.id, attended_on: attendance.attendedOn,
+        source: "automatic_app",
+      });
+    } catch (err) {
+      // Corrida/dupla finalização: índice único barrou a segunda presença.
+      if (isUniqueViolation(err)) {
+        const row = await findExisting();
+        if (row) return row;
+      }
+      throw err;
+    }
+  }
+
+  // Finalizar é idempotente: repetir a MESMA finalização (site renovou a
+  // sessão após 401 session_expired e repetiu, resposta se perdeu, toque
+  // duplo) devolve a sessão já gravada com alreadyFinished: true, sem
+  // duplicar histórico, séries nem presença. Chaves de reconhecimento, em
+  // ordem: progressId já finalizado, progress_id/idempotency_key gravados
+  // na sessão (migração 20261215000200, índices únicos) e, como reserva,
+  // mesmo usuário + mesmo startedAt (+ nome) reenviado pelo site. O site
+  // deve gerar um idempotencyKey (UUID) por finalização e reusar o MESMO
+  // corpo/chave ao repetir.
   async function finishWorkout(auth, input = {}) {
     requireApproved(auth);
     const user = auth.user;
     if (!user) fail("Perfil não encontrado.", 404);
-    // Treino em andamento salvo: finalizar usa o que já estava no banco
-    // (início, séries, observações) e nunca duplica sessão/presença.
+    const idempotencyKey = String(
+      input.idempotencyKey || input.clientFinishId || "").trim() || null;
+    if (idempotencyKey && !/^[A-Za-z0-9._:-]{8,200}$/.test(idempotencyKey))
+      fail("Chave de idempotência inválida.", 422, "invalid_idempotency_key");
     let progress = null;
     if (input.progressId) {
       progress = await db.selectOne("workout_progress", {
         select: "*", id: eq(input.progressId) });
       if (!progress || progress.user_id !== user.id)
         fail("Treino em andamento não encontrado.", 404);
-      if (progress.status === "finalizado" && progress.finished_session_id) {
-        const existing = await db.selectOne("workout_sessions", {
-          select: "*", id: eq(progress.finished_session_id) });
-        if (existing)
-          return { session: existing,
-            totalWeightKg: existing.total_weight_kg ?? null,
-            attendance: null, alreadyFinished: true,
-            message: "Este treino já tinha sido finalizado; nada foi duplicado." };
-      }
-      input = { workoutId: progress.workout_id,
-        workoutName: progress.workout_name,
-        startedAt: progress.started_at,
-        setLogs: progress.set_logs || [],
-        exercisesSnapshot: progress.exercises_snapshot || [],
-        ...input };
     }
-    const finish = rules.validateWorkoutFinish(input);
+    const merged = progress ? {
+      workoutId: progress.workout_id, workoutName: progress.workout_name,
+      startedAt: progress.started_at, setLogs: progress.set_logs || [],
+      exercisesSnapshot: progress.exercises_snapshot || [], ...input,
+    } : { ...input };
+
+    async function findFinishedSession() {
+      if (progress && progress.finished_session_id) {
+        const row = await db.selectOne("workout_sessions", {
+          select: "*", id: eq(progress.finished_session_id) });
+        if (row && row.user_id === user.id) return row;
+      }
+      // Colunas novas: antes da migração, a consulta falha e cai p/ a
+      // reserva por startedAt (finalizar continua funcionando).
+      for (const params of [
+        progress && { progress_id: eq(progress.id) },
+        idempotencyKey && { user_id: eq(user.id),
+          idempotency_key: eq(idempotencyKey) },
+      ]) {
+        if (!params) continue;
+        try {
+          const row = await db.selectOne("workout_sessions",
+            { select: "*", ...params });
+          if (row && row.user_id === user.id) return row;
+        } catch (err) { if (!isMissingColumn(err)) throw err; }
+      }
+      if (merged.startedAt) {
+        const row = await db.selectOne("workout_sessions", {
+          select: "*", user_id: eq(user.id),
+          started_at: eq(merged.startedAt),
+          workout_name: eq(merged.workoutName || "Treino") });
+        if (row) return row;
+      }
+      return null;
+    }
+
+    async function alreadyFinishedResult(existing, { healSetLogs }) {
+      // Completa o que uma falha no meio pode ter deixado faltando
+      // (séries/presença/vínculo), sem criar nada duplicado.
+      const setLogs = merged.setLogs || [];
+      if (healSetLogs && setLogs.length) {
+        const saved = await db.select("set_logs", {
+          select: "id", session_id: eq(existing.id), limit: 1 });
+        if (!saved || saved.length === 0)
+          for (const log of setLogs)
+            await db.insert("set_logs", {
+              session_id: existing.id, exercise_name: log.exerciseName || null,
+              set_number: log.setNumber || 1, reps: log.reps ?? null,
+              load_kg: log.loadKg ?? null,
+              observation: log.observation || null,
+              muscle_group: log.muscle || log.muscleGroup || null,
+              equipment: log.equipment || null,
+            }, { returning: false });
+      }
+      const attendanceRow = await ensureAutomaticAttendance(
+        auth, user, existing, merged,
+        existing.started_at, existing.finished_at || nowIso());
+      if (progress && progress.finished_session_id !== existing.id)
+        await db.update("workout_progress", { id: eq(progress.id) }, {
+          status: "finalizado", finished_session_id: existing.id,
+          rest_ends_at: null, rest_seconds_remaining: null,
+          updated_at: nowIso(), last_saved_at: nowIso(),
+        });
+      return { session: existing,
+        totalWeightKg: existing.total_weight_kg ?? null,
+        attendance: attendanceRow, alreadyFinished: true,
+        message: "Este treino já tinha sido finalizado; nada foi duplicado." };
+    }
+
+    const previous = await findFinishedSession();
+    if (previous) return alreadyFinishedResult(previous, { healSetLogs: true });
+
+    const finish = rules.validateWorkoutFinish(merged);
     if (!finish.ok) fail(finish.error, 422, "intensity_required");
-    const startedAt = input.startedAt || nowIso();
-    const finishedAt = input.finishedAt || nowIso();
-    const setLogs = input.setLogs || [];
+    const startedAt = merged.startedAt || nowIso();
+    const finishedAt = merged.finishedAt || nowIso();
+    const setLogs = merged.setLogs || [];
     const total = rules.totalWeightKg(setLogs);
-    const session = await db.insert("workout_sessions", {
+    const sessionRow = {
       user_id: user.id, organization_id: user.organization_id || null,
       account_id: auth.account ? auth.account.id : null,
-      workout_id: input.workoutId || null,
-      workout_name: input.workoutName || "Treino",
+      workout_id: merged.workoutId || null,
+      workout_name: merged.workoutName || "Treino",
       started_at: startedAt, finished_at: finishedAt,
-      duration_seconds: input.durationSeconds ??
+      duration_seconds: merged.durationSeconds ??
         Math.max(0, Math.round((new Date(finishedAt) - new Date(startedAt)) / 1000)),
       intensity: finish.intensity, comment: finish.comment,
       total_weight_kg: total,
-      exercises_snapshot: input.exercisesSnapshot || input.exercises || [],
-    });
+      exercises_snapshot: merged.exercisesSnapshot || merged.exercises || [],
+      ...(progress ? { progress_id: progress.id } : {}),
+      ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}),
+    };
+    let session;
+    try {
+      session = await db.insert("workout_sessions", sessionRow);
+    } catch (err) {
+      if (isMissingColumn(err) &&
+          (sessionRow.progress_id || sessionRow.idempotency_key)) {
+        // Migração 20261215000200 ainda não aplicada: grava sem as
+        // colunas novas (a reserva por startedAt continua valendo).
+        const { progress_id, idempotency_key, ...legacyRow } = sessionRow;
+        session = await db.insert("workout_sessions", legacyRow);
+      } else if (isUniqueViolation(err)) {
+        // Outra finalização igual gravou primeiro (corrida/toque duplo).
+        const existing = await findFinishedSession();
+        if (existing)
+          return alreadyFinishedResult(existing, { healSetLogs: false });
+        throw err;
+      } else throw err;
+    }
     for (const log of setLogs) {
       await db.insert("set_logs", {
         session_id: session.id, exercise_name: log.exerciseName || null,
@@ -724,22 +1085,9 @@ function createFitMundiService({ db, env = process.env } = {}) {
       }, { returning: false });
     }
     // Presença automática: iniciou + finalizou no app = presença do dia.
-    const attendance = rules.automaticAttendance({
-      startedAt, finishedAt, intensity: input.intensity });
-    let attendanceRow = null;
-    if (attendance.ok) {
-      const existing = await db.selectOne("attendance", {
-        select: "*", student_user_id: eq(user.id),
-        attended_on: eq(attendance.attendedOn), source: eq("automatic_app") });
-      attendanceRow = existing || await db.insert("attendance", {
-        organization_id: user.organization_id || null,
-        account_id: auth.account ? auth.account.id : null,
-        student_user_id: user.id, workout_id: input.workoutId || null,
-        workout_name: input.workoutName || "Treino",
-        session_id: session.id, attended_on: attendance.attendedOn,
-        source: "automatic_app",
-      });
-    }
+    const attendanceRow = await ensureAutomaticAttendance(
+      auth, user, session, { ...merged, intensity: finish.intensity },
+      startedAt, finishedAt);
     if (progress)
       await db.update("workout_progress", { id: eq(progress.id) }, {
         status: "finalizado", finished_session_id: session.id,
@@ -747,6 +1095,7 @@ function createFitMundiService({ db, env = process.env } = {}) {
         updated_at: nowIso(), last_saved_at: nowIso(),
       });
     return { session, totalWeightKg: total, attendance: attendanceRow,
+      alreadyFinished: false,
       message: "Treino finalizado, salvo no histórico e presença do dia marcada automaticamente." };
   }
 
@@ -892,6 +1241,85 @@ function createFitMundiService({ db, env = process.env } = {}) {
       from, to, includeEvolution: input.includeEvolution !== false,
     });
     return { ...report, csv: reportsDomain.reportCsv(report) };
+  }
+
+  // ---------- Desenvolvedor: notificação no celular + e-mail ----------
+  // Inscrição push SÓ da conta desenvolvedor (requireOwner). A chave
+  // pública VAPID pode ir ao navegador; a privada fica só no .env/Render.
+  function developerPushPublicKey(auth) {
+    requireOwner(auth);
+    const status = notifications.notificationConfigStatus(env);
+    return { configured: status.push.configured,
+      publicKey: status.push.publicKey,
+      missing: status.push.missing, invalid: status.push.invalid,
+      message: status.push.configured
+        ? "Chave pública pronta para inscrever este aparelho."
+        : "Notificação ainda não configurada no servidor (VAPID no .env/Render). Veja o README." };
+  }
+
+  async function developerNotificationStatus(auth) {
+    requireOwner(auth);
+    const status = notifications.notificationConfigStatus(env);
+    let subscriptions = [];
+    try {
+      subscriptions = await db.select("developer_push_subscriptions", {
+        select: "id,endpoint,user_agent,created_at,last_success_at,revoked_at",
+        account_id: eq(auth.account.id) });
+    } catch { subscriptions = []; }
+    const active = (subscriptions || []).filter((r) => !r.revoked_at);
+    return { push: { ...status.push, activeSubscriptions: active.length,
+        subscriptions: active.map((r) => ({ id: r.id,
+          userAgent: r.user_agent || null, createdAt: r.created_at,
+          lastSuccessAt: r.last_success_at || null })) },
+      email: status.email };
+  }
+
+  async function subscribeDeveloperPush(auth, input = {}) {
+    requireOwner(auth);
+    const valid = notifications.validatePushSubscription(input);
+    if (!valid.ok) fail(valid.error, 422, "invalid_push_subscription");
+    const existing = await db.selectOne("developer_push_subscriptions", {
+      select: "*", endpoint: eq(valid.endpoint) });
+    const row = { account_id: auth.account.id, endpoint: valid.endpoint,
+      p256dh: valid.p256dh, auth: valid.auth,
+      user_agent: valid.userAgent, revoked_at: null, failure_count: 0,
+      updated_at: nowIso() };
+    let saved;
+    if (existing) {
+      const rows = await db.update("developer_push_subscriptions",
+        { id: eq(existing.id) }, row);
+      saved = rows[0] || { ...existing, ...row };
+    } else {
+      saved = await db.insert("developer_push_subscriptions", row);
+    }
+    await audit(auth.account.id, null, "developer_push_subscribed",
+      "developer_push_subscriptions", saved.id, {});
+    return { subscribed: true, subscriptionId: saved.id,
+      message: "Notificações ativadas neste aparelho. Você será avisado a cada cadastro novo." };
+  }
+
+  async function unsubscribeDeveloperPush(auth, input = {}) {
+    requireOwner(auth);
+    const endpoint = String(input.endpoint || "").trim();
+    if (!endpoint) fail("Informe o aparelho a desativar.", 422);
+    const rows = await db.update("developer_push_subscriptions",
+      { endpoint: eq(endpoint), account_id: eq(auth.account.id) },
+      { revoked_at: nowIso(), updated_at: nowIso() });
+    return { unsubscribed: Boolean(rows && rows.length),
+      message: "Notificações desativadas neste aparelho." };
+  }
+
+  // Botão "testar aviso": push + e-mail de teste p/ o próprio dono.
+  async function developerTestNotification(auth) {
+    requireOwner(auth);
+    const notify = notifyDeveloper ||
+      ((info) => notifications.notifyDeveloperNewRegistration(
+        { db, env, fetchImpl, smtpSend, logger }, info));
+    const summary = await notify({ accountId: auth.account.id, test: true,
+      name: auth.user ? auth.user.full_name : null,
+      modality: auth.account.kind });
+    return { summary,
+      message: "Teste disparado. Confira a notificação no celular e o e-mail de reserva." };
   }
 
   // ---------- Desenvolvedor: usuários, tempo de teste, CREF ----------
@@ -1952,6 +2380,8 @@ function createFitMundiService({ db, env = process.env } = {}) {
 
   return {
     register, login, studentLogin, refreshSession, authenticate,
+    requestPasswordReset, completePasswordReset, changePassword,
+    requestPasswordReauthentication, passwordResetRedirectUrl,
     accountBundle,
     updateProfile, updateCrefRequest,
     listStudents, createStudent, updateStudent, studentProfile,
@@ -1965,7 +2395,10 @@ function createFitMundiService({ db, env = process.env } = {}) {
     panelApplyStandardTemplate, panelGenerateStudentWeek, handleWebhook,
     panelReports, developerUsers, developerRegistrations,
     developerReviewRegistration, developerGrant, developerRevokeGrant,
-    developerReviewCref, visiblePlans, publicStudent,
+    developerReviewCref, developerPushPublicKey,
+    developerNotificationStatus, subscribeDeveloperPush,
+    unsubscribeDeveloperPush, developerTestNotification,
+    visiblePlans, publicStudent,
   };
 }
 

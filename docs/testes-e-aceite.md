@@ -5,7 +5,7 @@
 cd backend
 npm test
 ```
-19 testes, sem rede e sem segredos reais: objetivos principal/secundário/
+57 testes, sem rede e sem segredos reais: objetivos principal/secundário/
 ênfase e incompatibilidades, foco igual para masculino/feminino,
 modalidades/preços/troca guiada × livre, Personal CPF/CREF, limites e
 blocos, preços atuais, intensidade + presença automática,
@@ -14,8 +14,11 @@ desenvolvedor 15/30/60 e retenção, altura/peso e norte, barra compacta
 embaixo, biblioteca de 157 exercícios/47 movimentos/150 frases, semana
 gerada com ênfase em todos os dias, calendário e relatórios todos × um
 aluno, configuração/health do Supabase (403 → orientação de GRANT),
-CPF/CNPJ protegidos e fluxo completo do serviço com banco falso
-(cadastro → CREF → aluno → presença → relatório → liberação dev).
+CPF/CNPJ protegidos, fluxo completo do serviço com banco falso
+(cadastro → CREF → aluno → presença → relatório → liberação dev) e
+sessão expirada/finalização idempotente (401 `session_expired` sem erro
+cru do JWT, refresh de conta/aluno com rotação, repetir a finalização
+sem duplicar sessão/séries/presença).
 
 ## Ligação com o banco real
 1. `.env` preenchido (URL `.supabase.co`, chaves, segredos do CPF).
@@ -38,7 +41,9 @@ CPF/CNPJ protegidos e fluxo completo do serviço com banco falso
   ênfase aparece em todos os dias; explicação da quantidade de exercícios.
 - Perfil só altura/peso; calendário verde/vermelho; 150 frases alternando.
 - Finalizar treino exige intensidade, marca presença automática e abre
-  compartilhamento com texto livre/fontes/posições/layouts.
+  compartilhamento com texto livre/fontes/posições/layouts. Com a sessão
+  vencida (app aberto há mais de ~1h), finalizar renova pelo refresh e
+  conclui sem mostrar erro de JWT e sem duplicar no histórico/calendário.
 - Relatórios: todos e um aluno pelo nome, frequentou/não foi, evolução, CSV.
 - Desenvolvedor: lista usuários, adiciona 15/30/60 dias, revoga; acesso
   expirado suspende sem apagar nenhum dado.

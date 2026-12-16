@@ -137,6 +137,25 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       return send(res, 200, await requireService().studentLogin(body || {}));
     }
+    // Esqueci minha senha: e-mail com link seguro (Supabase Auth).
+    // Resposta sempre igual, exista ou não a conta.
+    if (req.method === "POST" &&
+        (path === "/api/v1/auth/forgot-password" ||
+         path === "/api/v1/auth/password-reset/request")) {
+      const body = await readJson(req);
+      if (!body) return send(res, 400, { error: "JSON inválido." });
+      return send(res, 200, await requireService().requestPasswordReset(body));
+    }
+    // Concluir redefinição: token de recovery do link (#access_token no
+    // site) no Authorization ou no corpo + nova senha.
+    if (req.method === "POST" &&
+        (path === "/api/v1/auth/reset-password" ||
+         path === "/api/v1/auth/password-reset/complete")) {
+      const body = await readJson(req);
+      if (!body) return send(res, 400, { error: "JSON inválido." });
+      return send(res, 200, await requireService().completePasswordReset(
+        { ...body, accessToken: body.accessToken || bearer(req) }));
+    }
     // Renovação de sessão por refresh token (conta e aluno cadastrado)
     if (req.method === "POST" && path === "/api/v1/auth/refresh") {
       const body = await readJson(req);
@@ -159,7 +178,7 @@ const server = http.createServer(async (req, res) => {
     // Daqui em diante: autenticado
     const svc = requireService();
     const auth = await svc.authenticate(bearer(req));
-    const body = ["POST", "PATCH", "PUT"].includes(req.method)
+    const body = ["POST", "PATCH", "PUT", "DELETE"].includes(req.method)
       ? await readJson(req, path === "/api/v1/share-cards/photo" ? 12e6 : 1e6)
       : {};
     if (body === null) return send(res, 400, { error: "JSON inválido." });
@@ -170,6 +189,13 @@ const server = http.createServer(async (req, res) => {
         : { student: await svc.publicStudent(auth.user) });
     if (req.method === "PATCH" && path === "/api/v1/me/profile")
       return send(res, 200, await svc.updateProfile(auth, body));
+    // Perfil > Trocar senha (logado, com senha atual ou código por e-mail)
+    if (req.method === "POST" && path === "/api/v1/me/change-password")
+      return send(res, 200, await svc.changePassword(auth, body, bearer(req)));
+    if (req.method === "POST" &&
+        path === "/api/v1/me/password/reauthenticate")
+      return send(res, 200,
+        await svc.requestPasswordReauthentication(auth, bearer(req)));
     if (req.method === "POST" && path === "/api/v1/me/cref")
       return send(res, 200, await svc.updateCrefRequest(auth, body));
     if (req.method === "GET" && path === "/api/v1/me/week")
@@ -278,17 +304,37 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, await svc.developerRevokeGrant(auth, grantMatch[1]));
     if (req.method === "POST" && path === "/api/v1/developer/cref/review")
       return send(res, 200, await svc.developerReviewCref(auth, body));
+    // Aviso de cadastro novo: push no celular do desenvolvedor + e-mail
+    if (req.method === "GET" && path === "/api/v1/developer/push/public-key")
+      return send(res, 200, svc.developerPushPublicKey(auth));
+    if (req.method === "POST" && path === "/api/v1/developer/push/subscriptions")
+      return send(res, 201, await svc.subscribeDeveloperPush(auth, body));
+    if (req.method === "DELETE" && path === "/api/v1/developer/push/subscriptions")
+      return send(res, 200, await svc.unsubscribeDeveloperPush(auth, body));
+    if (req.method === "GET" && path === "/api/v1/developer/notifications/status")
+      return send(res, 200, await svc.developerNotificationStatus(auth));
+    if (req.method === "POST" && path === "/api/v1/developer/notifications/test")
+      return send(res, 200, await svc.developerTestNotification(auth));
 
     // Webhooks POST são tratados antes da autenticação (assinatura HMAC
     // + idempotência). NUNCA armazenar número de cartão ou CVV.
 
     return send(res, 404, { error: "Rota não encontrada." });
   } catch (err) {
-    const status = err.status || (err.name === "SupabaseError" ? 502 : 500);
+    // Rede de segurança: token vencido nunca vaza o erro cru do Supabase
+    // ("invalid JWT: ... token is expired") p/ a tela. Vira o contrato
+    // 401 session_expired: o site renova pelo refresh e repete a mesma
+    // requisição uma vez (finalizar treino é idempotente, não duplica).
+    const expiredJwt =
+      /invalid JWT|token is expired|JWT expired/i.test(err.message || "");
+    const status = expiredJwt ? 401
+      : err.status || (err.name === "SupabaseError" ? 502 : 500);
     return send(res, status, {
-      error: err.message || "Erro inesperado.",
-      ...(err.code ? { code: err.code } : {}),
-      ...(err.hint ? { hint: err.hint } : {}),
+      error: expiredJwt ? "Sessão expirada. Entre de novo."
+        : err.message || "Erro inesperado.",
+      ...(expiredJwt ? { code: "session_expired" }
+        : err.code ? { code: err.code } : {}),
+      ...(!expiredJwt && err.hint ? { hint: err.hint } : {}),
     });
   }
 });

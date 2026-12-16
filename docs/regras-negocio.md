@@ -69,8 +69,12 @@ modalidade começa na aprovação (Personal por CPF continua precisando
 também do CREF aprovado para o painel). Negado fica sem uso, com todos
 os dados preservados, e pode ser reaprovado depois. Aluno cadastrado de
 uma organização pendente/negada também fica sem uso. O login do
-proprietário é marcado no banco com `supabase/desenvolvedor-proprietario.sql`
-(e-mail como identificador; senha só do proprietário, fora do código).
+proprietário é vinculado pelo CPF dele com o script local
+`scripts/vincular-desenvolvedor-cpf.js` (CPF digitado no computador do
+proprietário, sem ecoar/logar; localiza a conta pelo `cpf_hash` com o
+`CPF_HASH_PEPPER` do `.env` local e marca desenvolvedor + aprovado).
+Alternativa: `supabase/desenvolvedor-proprietario.sql` pelo e-mail do
+cadastro. Senha só do proprietário, fora do código.
 Só o proprietário vê usuários cadastrados, adiciona 15/30/60 dias de
 teste sem cobrança (estendendo do fim vigente), revoga, vê histórico e
 confere CREF. **Nenhum dado é apagado** por não renovação, fim de teste

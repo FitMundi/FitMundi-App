@@ -149,6 +149,33 @@ function createSupabaseClient({ env = process.env, fetchImpl = globalThis.fetch,
     authGetUser(accessToken) {
       return request("/auth/v1/user", { key: config.publishableKey, token: accessToken });
     },
+    // Esqueci minha senha: Supabase Auth envia e-mail com link seguro de
+    // redefinição. redirectTo precisa estar na allowlist do painel
+    // (Authentication > URL Configuration); ver docs/supabase.md.
+    authRecoverPassword({ email, redirectTo }) {
+      const qs = redirectTo
+        ? `?redirect_to=${encodeURIComponent(redirectTo)}` : "";
+      return request(`/auth/v1/recover${qs}`, {
+        method: "POST", key: config.publishableKey, body: { email },
+      });
+    },
+    // Troca/redefinição de senha com o token da sessão (recovery ou
+    // logado). current_password/nonce são a prova exigida pelo Supabase
+    // quando "secure password change" está ligado.
+    authUpdatePassword(accessToken, { password, currentPassword, nonce } = {}) {
+      const body = { password };
+      if (currentPassword) body.current_password = currentPassword;
+      if (nonce) body.nonce = nonce;
+      return request("/auth/v1/user", {
+        method: "PUT", key: config.publishableKey, token: accessToken, body,
+      });
+    },
+    // Envia código (nonce) por e-mail p/ confirmar troca de senha logado.
+    authReauthenticate(accessToken) {
+      return request("/auth/v1/reauthenticate", {
+        key: config.publishableKey, token: accessToken,
+      });
+    },
     // --- Storage (buckets privados; chave secreta só no servidor) ---
     // Upload da foto do cartão: caminho <dono>/<sessão>/<arquivo>.
     storageUpload(bucket, objectPath, buffer, contentType) {

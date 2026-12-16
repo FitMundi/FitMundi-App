@@ -1,4 +1,4 @@
-# FitMundi — pacote de código atualizado (2026-12-14)
+# FitMundi — pacote de código atualizado (2026-12-15)
 
 Código do **FitMundi** (sem hífen) no estado atual do MVP, com o backend
 pronto para vincular ao **banco de dados Supabase** do proprietário:
@@ -40,7 +40,11 @@ fitmundi/
 ├── painel-web/                  casca visual de referência do painel
 ├── app-aluno/                   especificação atual das telas do aluno
 ├── docs/                        API, regras, Supabase, publicação, testes
-├── scripts/testar-supabase.js   testa a ligação sem mostrar chaves
+├── scripts/
+│   ├── testar-supabase.js       testa a ligação sem mostrar chaves
+│   ├── gerar-chaves-vapid.js    chaves da notificação no celular (local)
+│   └── vincular-desenvolvedor-cpf.js  desenvolvedor pelo seu CPF (local)
+├── site-exemplo/                botão + service worker das notificações
 └── testes/                      testes automatizados (node --test)
 ```
 
@@ -83,7 +87,7 @@ cd backend
 npm test
 ```
 
-Tem que aparecer tudo verde (`pass 31`, `fail 0`).
+Tem que aparecer tudo verde (`pass 57`, `fail 0`).
 
 ### 5. Aplique as migrações novas no Supabase (na ordem, uma de cada vez)
 No navegador: Supabase → seu projeto → **SQL Editor** → **New query**.
@@ -109,22 +113,48 @@ sem problema):
    **correção do erro `column trials.created_at does not exist`** ao
    criar conta: adiciona `created_at`/`updated_at` à tabela `trials`
    (que nasceu sem essas colunas). Pode rodar de novo sem problema.
+5. `supabase/migrations/20261215000100_notificacoes_desenvolvedor.sql` —
+   **aviso de cadastro novo**: tabela das inscrições de notificação
+   (Web Push) dos aparelhos do desenvolvedor. Só o backend acessa.
+6. `supabase/migrations/20261215000200_finalizacao_idempotente.sql` —
+   **finalizar treino sem duplicar**: a sessão finalizada guarda o
+   treino em andamento de origem e a chave da finalização, com índices
+   únicos. Se a sessão expirar ao finalizar, o site renova pelo refresh
+   e repete sem duplicar histórico/presença. Rode **antes** do
+   `git push` (passo 8).
 
-### 5b. Marque o seu cadastro como desenvolvedor
-O desenvolvedor tem login e senha próprios, como um cadastro normal.
-Primeiro **cadastre-se no aplicativo** com o seu e-mail e uma senha
-criada por você (a senha nunca vai no código nem em chat); seu cadastro
-nasce pendente, igual ao de todo mundo. Depois abra
-`supabase/desenvolvedor-proprietario.sql`, **confira se o e-mail dele é
-mesmo o do seu cadastro** (`usefitmundi@hotmail.com`; se for outro,
-troque só o e-mail nas linhas marcadas), cole no SQL Editor e clique em
-**Run**. Esse código não cria conta nem senha: só marca a sua conta já
-cadastrada como desenvolvedor/proprietário e aprovada. No fim tem que
-aparecer `is_platform_owner = true` e `registration_status = aprovado`.
-Se a conta ainda não existir, o código avisa e não muda nada:
-cadastre-se no aplicativo primeiro e rode de novo.
-É esse login que vê a fila de cadastros pendentes, aprova/nega cada um,
-vê usuários, libera dias e confere CREF — sem nunca ficar pendente.
+### 5b. Vincule o desenvolvedor ao seu CPF (no seu computador)
+O desenvolvedor tem login e senha próprios, como um cadastro normal, e
+o vínculo é pelo **seu CPF** — sem você precisar mandar o CPF para
+ninguém. Primeiro **cadastre-se no aplicativo** com o seu CPF, seu
+e-mail e uma senha criada por você (a senha nunca vai no código nem em
+chat); seu cadastro nasce pendente, igual ao de todo mundo. Depois, no
+terminal do VS Code, na raiz da pasta `fitmundi` (onde fica o `.env`):
+
+```powershell
+node scripts/vincular-desenvolvedor-cpf.js
+```
+
+1. O script pede o seu CPF **sem mostrar os números na tela**. Digite só
+   os números e aperte Enter. O CPF não é salvo, não vai para log nem
+   para o histórico do terminal — **nunca** passe o CPF depois do
+   comando (ex.: nada de `node scripts/... 123...`).
+2. Ele usa o `CPF_HASH_PEPPER` e a chave secreta do seu `.env` local
+   para localizar a conta desse CPF no Supabase e mostra só o seu nome,
+   o CPF mascarado (`***.***.***-00`) e o status. Confira se é você.
+3. Digite `SIM` e aperte Enter. Pronto: sua conta vira desenvolvedor
+   (`is_platform_owner = true`) e aprovada
+   (`registration_status = aprovado`). Pode rodar de novo sem problema.
+4. Entre no aplicativo com o seu e-mail e a sua senha: a área do
+   desenvolvedor (aprovar/negar cadastros, usuários, liberar dias, fila
+   de CREF) é sua, sem nunca ficar pendente.
+
+Se aparecer “nenhuma conta encontrada para esse CPF”: ou você ainda não
+se cadastrou no aplicativo com esse CPF (cadastre-se primeiro e rode de
+novo), ou o `CPF_HASH_PEPPER` do `.env` local está diferente do que está
+no backend (Render) — tem que ser o mesmo valor nos dois lugares.
+Alternativa sem script: `supabase/desenvolvedor-proprietario.sql` no SQL
+Editor marca a conta pelo e-mail do cadastro (confira o e-mail antes).
 
 > Se um dia o teste responder `403 permission denied for table plans`,
 > rode só o arquivo `supabase/permissoes-service-role.sql` no SQL Editor.
@@ -165,8 +195,36 @@ O Render está ligado ao GitHub (Auto-Deploy On Commit): depois do
 `git push`, o backend novo sobe sozinho em fitmundi-app.onrender.com.
 Confira em Render → Deploys até aparecer **Live**; depois abra
 `https://fitmundi-app.onrender.com/health/database` e veja `"ok": true`.
-Ordem segura: primeiro as migrações + SQL do desenvolvedor no Supabase,
+Ordem segura: primeiro as migrações no Supabase e o vínculo do
+desenvolvedor pelo CPF (passo 5b),
 depois o `git push` (o backend novo espera as colunas novas no banco).
+
+## Aviso de cadastro novo no seu celular + e-mail (passo a passo)
+
+Quando alguém se cadastrar, você recebe **notificação no celular** e
+**e-mail de reserva** com nome e modalidade, para aprovar na hora.
+Configure uma vez, nesta ordem (detalhes em `docs/notificacoes.md`):
+
+1. **Migração:** rode a `20261215000100_notificacoes_desenvolvedor.sql`
+   no SQL Editor do Supabase (passo 5 acima).
+2. **Chaves da notificação:** no terminal, na raiz da pasta `fitmundi`:
+   `node scripts/gerar-chaves-vapid.js --write --subject mailto:seu-email`
+   (troque pelo seu e-mail). Grava no seu `.env` local sem mostrar os
+   valores. Depois copie os **mesmos** `VAPID_PUBLIC_KEY`,
+   `VAPID_PRIVATE_KEY` e `VAPID_SUBJECT` do `.env` para o Render
+   (Environment Variables) — a chave privada é segredo, nunca em chat
+   nem no GitHub.
+3. **E-mail de reserva (SMTP):** pegue host/porta/usuário/senha no seu
+   provedor de e-mail e preencha `SMTP_HOST`, `SMTP_PORT` (465 ou 587),
+   `SMTP_SECURE` (`true` p/ 465, `false` p/ 587), `SMTP_USER`,
+   `SMTP_PASS`, `SMTP_FROM` e `NOTIFY_EMAIL_TO` (e-mail que recebe o
+   aviso) no `.env` local **e** no Render. Sem isso, só o e-mail é
+   pulado (fica registrado em log) — o cadastro nunca quebra.
+4. **Suba o código** (`git push`, passo 8) e confira o Render Live.
+5. **Ative no iPhone:** adicione o FitMundi à tela de início, abra
+   pelo ícone, entre como desenvolvedor e toque em "Receber avisos de
+   cadastro", aceitando a permissão. Depois toque em "Testar aviso".
+   (O botão/service worker do site ficam em `site-exemplo/`.)
 
 ## Regras atuais resumidas
 
@@ -243,6 +301,14 @@ depois o `git push` (o backend novo espera as colunas novas no banco).
   descanso; bloquear o celular, recarregar ou trocar de aparelho
   restaura de onde parou (`GET` na mesma rota). Finalizar vira
   histórico + presença automática sem duplicar.
+- **Aviso de cadastro novo:** ao registrar, o backend avisa o
+  desenvolvedor por Web Push (VAPID; inscrição só da conta
+  desenvolvedor, aparelhos em `developer_push_subscriptions`) e por
+  e-mail SMTP de reserva, com nome/modalidade/empresa/e-mail da
+  pessoa — sem CPF/senha. Sem VAPID/SMTP no `.env`/Render, o canal é
+  pulado e registrado em log; falha do aviso nunca quebra o cadastro.
+  Configuração passo a passo em `docs/notificacoes.md`.
+- **Senha:** esqueci minha senha por e-mail com link seguro do Supabase Auth (`POST /api/v1/auth/forgot-password`, resposta sempre igual sem revelar se o e-mail existe), conclusão pelo link (`POST /api/v1/auth/reset-password`) e Perfil > Trocar senha logado exigindo a senha atual (`POST /api/v1/me/change-password`). Configuração única no painel do Supabase (redirect URL + template): `docs/supabase.md`.
 - **Pagamento/Lowify:** fora por dependerem da sua conta/link. O
   webhook está preparado (`/api/v1/webhooks/pagamento|venda|lowify`):
   sem segredo no `.env` responde 501; com segredo, valida assinatura,
